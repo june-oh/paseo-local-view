@@ -1,3 +1,4 @@
+import { frameLabels } from "../shared/i18n";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
@@ -22,7 +23,7 @@ async function poppler(tool: "pdfinfo" | "pdftoppm" | "pdftotext", args: string[
 	} finally { active--; }
 }
 
-export async function pdfPage(session: Session, path: string) {
+export async function pdfPage(session: Session, path: string, locale?: string) {
 	const info = await stat(path);
 	if (!info.isFile() || !/\.pdf$/i.test(path)) throw Error("Choose a PDF file.");
 	const summary = (await poppler("pdfinfo", ["-f","1","-l","5000",path])).toString("utf8");
@@ -66,7 +67,7 @@ export async function pdfPage(session: Session, path: string) {
 	}
 	return `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 body{margin:0;background:#252627}img{display:block;width:100%;height:auto;max-width:1200px;margin:0 auto 8px;background:white;color:#444}
-</style></head><body>${searchBar}${markup.join("")}${searchScript}</body></html>`;
+</style></head><body>${searchBar}${markup.join("")}${searchScript(locale)}</body></html>`;
 }
 
 // Covers and spreads often have different dimensions. Reserve each page's
@@ -92,13 +93,15 @@ const searchBar=String.raw`
 #tools button:disabled{opacity:.35}img{scroll-margin-top:50px}
 </style>
 <div id="tools"><input type="search" maxlength="160"><button id="run">⌕</button><span id="counter"></span><button id="prev">↑</button><button id="next">↓</button></div>`;
-const searchScript=String.raw`<script>
+const searchScript=(locale?: string)=>String.raw`<script>
 (()=>{
- const ko=navigator.language.startsWith('ko'),get=id=>document.getElementById(id);
+ const ui=${frameLabels(locale)};
+ const get=id=>document.getElementById(id);
  const box=document.querySelector('#tools input'),run=get('run'),counter=get('counter'),prev=get('prev'),next=get('next');
  const pages=[...document.images];
  let hits=[],index=0,seq=0;
- box.placeholder=ko?'PDF 검색':'Find in PDF';run.setAttribute("aria-label",box.placeholder);
+ prev.ariaLabel=ui.previous;next.ariaLabel=ui.next;
+ box.placeholder=ui.findPdf;run.setAttribute("aria-label",box.placeholder);
  function current(){
   let lo=0,hi=pages.length-1;
   while(lo<hi){const mid=(lo+hi)>>1;if(pages[mid].getBoundingClientRect().bottom<54)lo=mid+1;else hi=mid;}
@@ -124,8 +127,8 @@ const searchScript=String.raw`<script>
    const result=await window.__localView.findPages(q);
    if(seq!==mine)return;
    hits=result;prev.disabled=next.disabled=hits.length<2;
-   if(hits.length)move(0);else counter.textContent=ko?'결과 없음':'No hits';
-  }catch{if(mine===seq)counter.textContent=ko?'검색 실패':'Failed';}
+   if(hits.length)move(0);else counter.textContent=ui.noHits;
+  }catch{if(mine===seq)counter.textContent=ui.failed;}
   finally{run.disabled=false;}
  };
  box.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run.click();}};

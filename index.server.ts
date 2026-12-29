@@ -92,7 +92,7 @@ export default function contribute(server: PluginServerContext) {
 		const {text,more}=cut(content);
 		return {items:result.items,version:result.version,content:text,more,mime:result.mime};
 	});
-	server.handle(openPage, async ({ target, agentId, session: known, form, archivePhoto }, { paseo }) => {
+	server.handle(openPage, async ({ target, agentId, session: known, form, archivePhoto, locale }, { paseo }) => {
 		if(archivePhoto){
 			if(form)throw Error("Invalid photo request.");
 			const id=randomUUID();
@@ -100,7 +100,7 @@ export default function contribute(server: PluginServerContext) {
 			const data=await archiveAlbum(photos,archivePhoto.path,archivePhoto.version,target);
 			sessions.set(id,photos);
 			return {session:id,photo:true,url:data.prefix+data.index,title:data.names[data.index],
-				csp:{resourceDomains:[],connectDomains:[]},...cut(gallery(data))};
+				csp:{resourceDomains:[],connectDomains:[]},...cut(gallery(data, locale))};
 		}
 		let session = known ? sessions.get(known) : undefined;
 		let address: string;
@@ -120,7 +120,7 @@ export default function contribute(server: PluginServerContext) {
 			if (IMAGE.test(path) && !form && !known) {
 				const id = randomUUID(), url = fileUrl(real);
 				const photos: Session = { id, roots: [], home: null, cookies: new Map(), blocked, used: Date.now() };
-				const html = gallery(await album(photos, real));
+				const html = gallery(await album(photos, real), locale);
 				sessions.set(id, photos);
 				return { session: id, photo: true, url, title: basename(real),
 					csp: { resourceDomains: [], connectDomains: [] }, ...cut(html) };
@@ -129,7 +129,7 @@ export default function contribute(server: PluginServerContext) {
 				if (form || known && !session?.office) throw Error("Open documents directly from Paseo.");
 				const id = randomUUID();
 				const doc: Session = { id, roots: [], home: null, cookies: new Map(), blocked, used: Date.now() };
-				const html = await officePage(doc, real);
+				const html = await officePage(doc, real, locale);
 				sessions.set(id, doc);
 				return { session: id, office: true, url: fileUrl(real), title: basename(real),
 					csp: { resourceDomains: [], connectDomains: [] }, ...cut(html) };
@@ -138,7 +138,7 @@ export default function contribute(server: PluginServerContext) {
 				if (form || known && !session?.pdf) throw Error("Open PDFs directly from Paseo.");
 				const id = randomUUID(), url = fileUrl(real);
 				const doc: Session = { id, roots: [], home: null, cookies: new Map(), blocked, used: Date.now(), pdf: true };
-				const html = await pdfPage(doc,real);
+				const html = await pdfPage(doc,real,locale);
 				const page = await buildPage(doc,{ status:200, statusText:"OK", url, headers:{"content-type":"text/html"}, body:Buffer.from(html) });
 				sessions.set(id, doc);
 				return { session:id, pdf:true, url, title:basename(real),  csp:page.csp, ...cut(page.html) };
@@ -153,7 +153,7 @@ export default function contribute(server: PluginServerContext) {
 				}
 				movies.set(id, movie);
 				return { video: true, session: id, url: fileUrl(real), title: basename(real),
-					csp: { resourceDomains: [], connectDomains: [] }, ...cut(player(movie.duration, movie.audio, movie.size, movie.original, movie.audioType ? { name: basename(real), mime: movie.audioType } : undefined)) };
+					csp: { resourceDomains: [], connectDomains: [] }, ...cut(player(movie.duration, movie.audio, movie.size, movie.original, movie.audioType ? { name: basename(real), mime: movie.audioType } : undefined, locale)) };
 			}
 			const home = dirname(real);
 			const root = cwd ? await realpath(cwd).catch(() => null) : null;

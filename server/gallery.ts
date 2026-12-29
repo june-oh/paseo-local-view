@@ -1,4 +1,5 @@
-export function gallery(album: { names: string[]; index: number; prefix: string }) {
+import { frameLabels } from "../shared/i18n";
+export function gallery(album: { names: string[]; index: number; prefix: string }, locale?: string) {
 	const data = JSON.stringify(album).replace(/</g, "\\u003c");
 	return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
@@ -26,7 +27,8 @@ svg{width:23px;height:23px;stroke:currentColor;stroke-width:2;fill:none;stroke-l
 <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg></button></footer></div>
 <script>
 const {names,index,prefix}=${data};
-const el=id=>document.getElementById(id),stage=el('stage'),note=el('note'),ko=navigator.language.startsWith('ko');
+const el=id=>document.getElementById(id),stage=el('stage'),note=el('note');
+const ui=${frameLabels(locale)};
 const cache=new Map(),pending=new Map(),pointers=new Map();
 let overlay=false,shade=1;
 let seq=0,current=index,scale=1,x=0,y=0,drag=0,drop=0,gesture,tap,preload,ready=false,canClose=false;
@@ -70,7 +72,7 @@ function ensure(i){
 function status(){
  const item=cache.get(current);
  note.hidden=!!item?.ok;note.disabled=!item?.error;
- note.textContent=typeof item?.error==='string'?(ko?item.error+' 초과':'Over '+item.error):item?.error?(ko?'다시 시도':'Tap to retry'):'…';
+ note.textContent=typeof item?.error==='string'?ui.over.replace('%s',item.error.replace(/MiB$/,ui.mib)):item?.error?ui.retry:'…';
  clearTimeout(preload);
  if(item?.ok)preload=setTimeout(()=>{ensure(current+1);ensure(current-1)},140);
 }
@@ -221,10 +223,10 @@ window.addEventListener('message',e=>{
  const m=e.data;if(!m||m.localView!==1)return;
  if(m.op==='captureView')return send('viewState',{current});
  if(m.op==='photoLayout'||m.op==='config'){
-  el('full').ariaLabel=ko?(m.full?'전체 화면 해제':'전체 화면'):(m.full?'Exit full screen':'Full screen');
+  el('full').ariaLabel=m.full?ui.shrink:ui.full;
   el('corners').setAttribute('d',m.full?'M4 9H9V4M15 4V9H20M20 15H15V20M9 20V15H4':'M9 4H4V9M15 4H20V9M20 15V20H15M9 20H4V15');
   if(m.op==='photoLayout')return;
-  if(ko){el('prev').ariaLabel='이전 사진';el('next').ariaLabel='다음 사진';el('close').ariaLabel='닫기'}
+  el('prev').ariaLabel=ui.prevPhoto;el('next').ariaLabel=ui.nextPhoto;el('close').ariaLabel=ui.close;
   overlay=!!m.overlay;canClose=m.close;el('close').style.visibility=canClose?'visible':'hidden';
   el('full').style.visibility=m.mobile?'visible':'hidden';
   if(!ready&&!m.restoring){ready=true;show(index)}

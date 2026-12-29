@@ -1,16 +1,18 @@
+import { language } from "../shared/i18n";
 // The frame, the message loop between the page and the host, and reload by key follow Paseo Portal,
 // client/web-viewer.tsx. https://github.com/zwpride/paseo-portal @ 968c6c3
 // Copyright 2026 zwpride, Apache License 2.0. See LICENSE and licenses/paseo-portal-NOTICE.txt.
-import { type PluginScreenProps, type PluginSubscriptionHandle, type PluginClientContext, useRpc } from "@getpaseo/plugin/client";
+import { type PluginScreenProps, type PluginSubscriptionHandle, type PluginClientContext, useRpc, useTranslation } from "@getpaseo/plugin/client";
 
 import { HtmlFrame, type HtmlFrameHandle, Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Linking, Modal, SafeAreaView, StatusBar, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { MediaSurface } from "./media-surface";
+import { pageTitle } from "./tab-title";
 import { AUDIO, FILE_HOST, HTML, IMAGE, VIDEO } from "../shared/links";
 import { lastPosition, rememberPosition } from "./positions";
 import { pdfFind, live, liveSend, more, openPage, pageFetch, videoPart, videoTiming } from "../shared/rpc";
-import { useLabels } from "./i18n";
+import { messages, useLabels, errorText } from "./i18n";
 
 type Theme = PluginScreenProps["theme"];
 type Page = { office?: boolean; photo?: boolean; pdf?: boolean; video?: boolean; key: number; session: string; url: string; title: string; html: string; csp: { resourceDomains: string[]; connectDomains: string[] } };
@@ -27,7 +29,7 @@ function shown(url: string) {
 export interface Exit { overlay?: boolean; shown(): boolean; go(): void }
 
 type ArchivePhoto = {path:string;version:string};
-export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, documentTitle }: PluginScreenProps & { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, documentTitle, onPageTitle }: PluginScreenProps & { onPageTitle?: (title:string) => void; documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const [target, setTarget] = useState(params.u ?? "");
 	useEffect(() => { if (params.u) setTarget(params.u); }, [params.u]);
 	const agentId = params.a;
@@ -35,7 +37,7 @@ export function Viewer({ theme, params, subscribe, exit, navigation, archivePhot
 	const mediaExit = exit ?? (localMedia && navigation && agentId
 		? { shown: () => false, go: () => navigation.openAgent({ agentId }) }
 		: localMedia && !params.u ? { shown: () => true, go: () => setTarget("") } : undefined);
-	return target ? <PageView documentTitle={documentTitle} key={target} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
+	return target ? <PageView onPageTitle={onPageTitle} documentTitle={documentTitle} key={target} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
 }
 
 function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) {
@@ -54,7 +56,7 @@ function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) 
 	</View>;
 }
 
-function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, documentTitle }: { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, documentTitle, onPageTitle }: { onPageTitle?: (title:string) => void; documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const t = useLabels();
 	const { colors } = theme;
 	const segment = useRpc(videoPart);
@@ -69,6 +71,9 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const [shade, setShade] = useState(1);
 	const [leaving, setLeaving] = useState(false);
 
+	const { locale } = useTranslation(messages);
+	const languageRef = useRef(locale);
+	languageRef.current = language(locale);
 	const read = useRpc(openPage), rest = useRpc(more), get = useRpc(pageFetch), send = useRpc(liveSend);
 	const [page, setPage] = useState<Page | null>(null);
 	const [busy, setBusy] = useState(true);
@@ -89,9 +94,10 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const load = useCallback(async (to: string, step: "new" | "replace" | "back" = "replace", form?: { type: string; body: string }) => {
 		pending.current = null; restore.current = null;
 		const mine = ++turn.current, from = current.current;
+		onPageTitle?.(pageTitle(to) ?? "");
 		setBusy(true); setFailure(null); setAddress(to);
 		try {
-			const got = await read({ target: archivePhoto ? target : to, archivePhoto, agentId, session: session.current, form });
+			const got = await read({ locale: languageRef.current, target: archivePhoto ? target : to, archivePhoto, agentId, session: session.current, form });
 			let html = got.text;
 			for (let next = got.more; next;) { const part = await rest({ more: next }); html += part.text; next = part.more; }
 			if (mine !== turn.current) return;
@@ -102,12 +108,13 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			if (step === "new") setTrail(old => [...old, from]);
 			if (step === "back") setTrail(old => old.slice(0, -1));
 			setPage({ office: got.office, photo: got.photo, pdf: got.pdf, video: got.video, key: mine, session: got.session, url: got.url, title: got.title, html, csp: got.csp });
+			onPageTitle?.(got.title);
 		} catch (error) {
 			if (mine === turn.current) setFailure(error instanceof Error ? error.message : String(error));
 		} finally {
 			if (mine === turn.current) setBusy(false);
 		}
-	}, [agentId, hangUp, read, rest, archivePhoto, target]);
+	}, [agentId, hangUp, read, rest, archivePhoto, target, onPageTitle]);
 	useEffect(() => { void load(target); }, [target]);
 	useEffect(() => () => { turn.current++; hangUp(); }, [hangUp]);
 
@@ -233,7 +240,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			{failure ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 10 }}>
 				<Icon name="FileX" size={28} color={colors.foregroundMuted} />
 				<Text style={{ color: colors.foreground, fontSize: 16, fontWeight: "600" }}>{t("failed")}</Text>
-				<Text selectable style={{ color: colors.foregroundMuted, fontSize: 14, lineHeight: 20, textAlign: "center" }}>{failure}</Text>
+				<Text selectable style={{ color: colors.foregroundMuted, fontSize: 14, lineHeight: 20, textAlign: "center" }}>{errorText(failure,locale)}</Text>
 				<Pressable accessibilityRole="button" onPress={() => void load(address)} style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 10, justifyContent: "center", backgroundColor: colors.surface2 }}>
 					<Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>{t("retry")}</Text>
 				</Pressable>
@@ -283,7 +290,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			{busy ? <View style={{ width: 44, alignItems: "center" }}><ActivityIndicator size="small" color={colors.foregroundMuted} /></View> : tool("RotateCw", t("reload"), () => void load(address))}
 		</View>
 		{listing && <ScrollView style={{ maxHeight: 180, flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border }} contentContainerStyle={{ padding: 12, gap: 8 }}>
-			{errors.map(text => <Text key={text} selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 18 }}>{text}</Text>)}
+			{errors.map(text => <Text key={text} selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 18 }}>{errorText(text,locale)}</Text>)}
 		</ScrollView>}
 		{content}
 	</View>;

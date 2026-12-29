@@ -54,6 +54,8 @@ Zoom in, swipe between photos and pull down to close. Your computer converts HEI
 
 Leave the development server running on the computer. Tap its localhost link in chat.
 
+In **Settings → Plugins → Lobi → Localhost links**, choose how this device opens links in completed assistant replies for the selected host. **Default** keeps Paseo’s usual behavior on desktop and web and Lobi’s existing mobile handler (the last host to load Lobi). **Lobi screen** opens on the chat’s host with the host picker. **Workspace tab** reuses a tab for the same URL in the chat’s workspace, falling back to the Lobi screen if unavailable. On mobile, copying a routed link can include a temporary `lobi-host` fragment.
+
 ![Tap the localhost link in Paseo to open the app on your computer](assets/localhost.png)
 
 ### How does it reach my PC?

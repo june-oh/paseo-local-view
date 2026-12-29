@@ -3,6 +3,9 @@
   "name": "Lobi",
   "description": "Test your PC app on your phone without deploying it. Tap localhost in mobile Paseo, use the live app and skip the cleanup. Lobi also opens files and streams large videos.",
   "translations": {
+    "ru": {
+      "description": "Проверяйте приложения на телефоне без публикации. Запустите приложение на компьютере и перейдите по ссылке на localhost в мобильном Paseo. Lobi также открывает файлы и воспроизводит большие видео в потоковом режиме."
+    },
     "ko": {
       "description": "폰에서 테스트하려고 매번 배포하세요? 모바일 Paseo에서 localhost를 누르면 PC에서 실행 중인 앱을 바로 쓸 수 있어요. 테스트 사이트를 만들고 지울 필요도 없습니다."
     }

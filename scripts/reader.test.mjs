@@ -5,12 +5,14 @@ import { Script } from "node:vm";
 const { readerHtml, readerExtensions } = await import("../client/reader-html.ts");
 
 test("keeps untrusted reader input in the JSON payload", () => {
-	const data = { text: "</script><img src=x onerror=alert(1)>\n한글 < &", colors: {}, ko: true, ext: "md" };
+	const data = { text: "</script><img src=x onerror=alert(1)>\n한글 < &", colors: {}, locale: "ko", ext: "md" };
 	const html = readerHtml(data);
 	assert.ok(!html.includes("<img src=x"));
 	const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
 	assert.equal(scripts.length,2);
-	assert.deepEqual(JSON.parse(scripts[0][1]),data);
+	const {ui,...payload}=JSON.parse(scripts[0][1]);
+	assert.equal(ui.find,"찾기");
+	assert.deepEqual(payload,data);
 	new Script(scripts[1][1]);
 });
 test("reader leaves existing Lobi file types alone", () => {

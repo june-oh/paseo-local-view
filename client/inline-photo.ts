@@ -1,9 +1,13 @@
 import { cleanPath, IMAGE, trimLinkBoundary } from "../shared/links";
 
+export function hasCustomBlock(text: string) {
+	return /^ {0,3}(?:`{3,}|~{3,})(?:ui|app|browser-prompt)\b/im.test(text);
+}
+
 // Correct the destination before Paseo looks it up. Keep other renderers and code intact.
 export function repairFileLinks(text: string) {
 	if (!/[\u200b\u2060\ufeff]|%e2%80%8b|%e2%81%a0|%ef%bb%bf/i.test(text) ||
-		/^ {0,3}(?:\x60{3,}|~{3,})(?:ui|app|browser-prompt)\b/im.test(text)) return text;
+		hasCustomBlock(text)) return text;
 	let fence = "";
 	return text.split("\n").map(line => {
 		if (fence) {
@@ -29,7 +33,7 @@ export type PhotoPart = { markdown: string; path?: string; label?: string };
 
 // Only standalone local pictures. Keep other renderers' blocks and code examples intact.
 export function photoParts(text: string): PhotoPart[] | undefined {
-	if (!text.includes("![") || /^(?: {0,3})(?:\x60{3,}|~{3,})(?:ui|app|browser-prompt)\b/im.test(text)) return;
+	if (!text.includes("![") || hasCustomBlock(text)) return;
 	const parts: PhotoPart[] = [];
 	let start = 0, index = 0, fence = "";
 	for (const raw of text.split("\n")) {

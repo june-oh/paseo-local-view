@@ -15,7 +15,7 @@ import yaml from "highlight.js/lib/languages/yaml";
 
 for(const [id,fn] of Object.entries({javascript,typescript,python,json,css,bash,sql,xml,yaml})) hl.registerLanguage(id,fn);
 const aliases={mjs:"javascript",cjs:"javascript",jsx:"javascript",tsx:"typescript",zsh:"bash",jsonc:"json"};
-let {text,ext,ko,colors,line,end,revision,readOnly,position}=JSON.parse(document.getElementById("payload").textContent);
+let {text,ext,ui,colors,line,end,revision,readOnly,position}=JSON.parse(document.getElementById("payload").textContent);
 const root=document.documentElement;
 for(const [k,v] of Object.entries(colors)) root.style.setProperty("--"+k,v);
 const md=["md","markdown"].includes(ext);
@@ -34,10 +34,10 @@ function highlight(source,lang) {
 	}
 	return escape(source);
 }
-const links=markdownLinks(revision,readOnly,status,ko);
+const links=markdownLinks(revision,readOnly,status,ui);
 const parser=new Marked({gfm:true,renderer:{
 	html({text}){return escape(text);},
-	image({text,href}){return links.node(href,escape(text||(ko?"이미지":"Image")),true);},
+	image({text,href}){return links.node(href,escape(text||ui.image),true);},
 	link({tokens,href}){return links.node(href,this.parser.parseInline(tokens));},
 	code({text,lang}){return "<pre><code>"+highlight(text,(lang||"").split(/\s/)[0])+"</code></pre>";}
 }});
@@ -106,12 +106,12 @@ function enableTasks(article){
 			const next=text.slice(0,offset)+(box.checked?"x":" ")+text.slice(offset+1);
 			if(!e.isTrusted || pending || !(offset>=0) || !verifies(next,boxes)){
 				box.checked=!box.checked;
-				status(ko?"체크 항목의 위치를 확인할 수 없어요.":"Could not locate this task.");
+				status(ui.missingTask);
 				return;
 			}
 			mode.disabled=true;
 			for(const item of boxes)item.disabled=true;
-			status(ko?"저장 중…":"Saving…");
+			status(ui.saving);
 			const id=++seq;
 			pending={id,box,boxes,next};
 			parent.postMessage({op:"task",revision,id,offset,checked:box.checked},"*");
@@ -126,11 +126,11 @@ addEventListener("message",({data:m})=>{
 	for(const item of boxes)item.disabled=false;
 	if(m.ok){
 		text=next;
-		status(ko?"원본에 저장했어요":"Saved to file");
+		status(ui.saved);
 		hide=setTimeout(()=>notice.hidden=true,1400);
 	}else{
 		box.checked=!box.checked;
-		status(ko?"저장하지 못했어요. 파일을 다시 열어 주세요.":"Could not save. Reopen the file.");
+		status(ui.saveError);
 	}
 });
 function render(){
@@ -139,15 +139,15 @@ function render(){
 	main.replaceChildren();
 	filter=null;
 	if(preview&&structured){
-		try{filter=(ext.startsWith("json")?jsonView:csvView)(main,text,ext,ko);}
+		try{filter=(ext.startsWith("json")?jsonView:csvView)(main,text,ext,ui);}
 		catch{
 			main.replaceChildren();failed=true;preview=false;
-			status(ko?"형식 또는 크기를 확인해 주세요. 원문을 표시합니다.":"Unable to parse data. Showing source.");
+			status(ui.parseError);
 		}
 	}
 	main.classList.toggle("data",!!filter);
 	for(const id of ["wrap","prev","next"])document.getElementById(id).hidden=!!filter;
-	input.placeholder=filter?(ko?"전체 검색":"Filter"):(ko?"찾기":"Find");
+	input.placeholder=filter?ui.filter:ui.find;
 	if(preview&&md){
 		try{
 			const article=document.createElement("article");
@@ -162,9 +162,9 @@ function render(){
 		}catch{preview=false;}
 	}
 	if(!preview)source();
-	if(!text.length)main.textContent=ko?"빈 파일입니다.":"Empty file.";
+	if(!text.length)main.textContent=ui.empty;
 	mode.hidden=failed||(!structured&&(!md||text.length>256000));
-	mode.textContent=preview?(ko?"원문":"Source"):isJson?(ko?"트리 보기":"Tree"):sheet?(ko?"표 보기":"Table"):(ko?"미리보기":"Preview");
+	mode.textContent=preview?ui.source:isJson?ui.tree:sheet?ui.table:ui.preview;
 	setWrap();
 	main.scrollTo(0,0);
 	find();
@@ -182,8 +182,8 @@ function setWrap(){
 }
 mode.onclick=()=>{preview=!preview;render();};
 wrap.onclick=()=>{wrapped=!wrapped;setWrap();};
-wrap.textContent=ko?"줄바꿈":"Wrap";
-input.placeholder=ko?"찾기":"Find";
+wrap.textContent=ui.wrap;
+input.placeholder=ui.find;
 let results=[],index=0,timer;
 function go(n){
 	if(!results.length){count.textContent=input.value?"0":"";return;}

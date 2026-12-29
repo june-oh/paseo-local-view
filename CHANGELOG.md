@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Choose how to open localhost links in completed assistant replies for each host on this device: keep the default behavior, open the Lobi screen, or reuse a workspace tab.
+
 ## 0.3.0
 
 - Recover mobile chat file links with stray invisible characters at path boundaries, including links in replies with interactive cards. Repair missing paths in Markdown and open localhost in front of the mobile Markdown viewer.
