@@ -1,6 +1,7 @@
+import { frameLabels } from "../shared/i18n";
 // The browser owns playback controls, fullscreen, sound and seeking.
 // Transport blocks need not line up with MP4 boxes. SourceBuffer assembles them.
-export function player(duration: number, audio: boolean, size: number, original = false, sound?: { name: string; mime: string }) {
+export function player(duration: number, audio: boolean, size: number, original = false, sound?: { name: string; mime: string }, locale?: string) {
 	const element = sound ? "audio" : "video";
 	const title = sound?.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 	const sourceType = JSON.stringify(sound?.mime ?? "video/mp4").replaceAll("<", "\\u003c");
@@ -28,7 +29,8 @@ function deadline(job){
 }
 const calls=new Map(),uid=Math.random().toString(36).slice(2);
 let seq=0,epoch=0,ms,sb,url,started=false,fullFile=false,position=0,muted=true,playing=true;
-const say=(ko,en)=>{note.hidden=false;note.textContent=navigator.language.startsWith('ko')?ko:en};
+const ui=${frameLabels(locale)};
+const say=text=>{note.hidden=false;note.textContent=text};
 const send=(op,data,id)=>parent.postMessage({localView:1,op,data,id},'*');
 const began=performance.now();
 let reason='transport';
@@ -115,7 +117,7 @@ function attach(obj){
  clearTimeout(watchdog);
  watchdog=setTimeout(()=>{
   if(v.readyState>=2)return;
-  if(!fullFile)fallback('timeout');else say('파일을 열지 못했습니다.','Cannot open this file.');
+  if(!fullFile)fallback('timeout');else say(ui.mediaError);
  },12000);
 }
 const tick=()=>new Promise(r=>setTimeout(r,100));
@@ -145,7 +147,7 @@ async function run(start,whole=false){
    pending.push(pull(stream,requested++,start).then(value=>({value}),error=>({error})));
   }
  }
- if(!ready)soundOnly?say('오디오 준비 중…','Preparing audio…'):say('영상 준비 중…','Preparing video…');
+ if(!ready)soundOnly?say(ui.preparingAudio):say(ui.preparingVideo);
  try{
   if(whole&&original){
    const count=Math.ceil(size/600000),startedAt=performance.now();
@@ -159,15 +161,15 @@ async function run(start,whole=false){
      parts[i]=decode(part.text);
      received+=parts[i].length;
      const ms=Math.max(1,performance.now()-startedAt);
-     const pct=Math.floor(received*100/size)+'% · '+(received*8/1000/ms).toFixed(1)+' Mbps';
-     say('원본 받는 중 '+pct,'Loading '+pct);
+     const pct=Math.floor(received*100/size)+'% · '+(received*8/1000/ms).toFixed(1).replace('.',ui.decimal)+' '+ui.mbps;
+     say(ui.progress.replace('%s',pct));
     }
    }
    await Promise.all([receive(),receive(),receive()]);
    if(token!==epoch)return;
    if(received!==size)throw Error('incomplete');
    timing('download',received,performance.now()-startedAt);
-   soundOnly?say('오디오 준비 중…','Preparing audio…'):say('영상 준비 중…','Preparing video…');
+   soundOnly?say(ui.preparingAudio):say(ui.preparingVideo);
    attach(new Blob(parts,{type:${sourceType}}));return;
   }
   if(sb&&!whole){
@@ -215,7 +217,7 @@ async function run(start,whole=false){
     fullFile=true;
     total+=data.length;
     if(total>128*1024*1024)throw Error('large');
-    soundOnly?say('오디오 받는 중…','Loading audio…'):say('영상 받는 중…','Loading video…');
+    soundOnly?say(ui.loadingAudio):say(ui.loadingVideo);
     chunks.push(data);
     if(packet.eof){attach(new Blob(chunks,{type:soundOnly?'audio/mp4':'video/mp4'}));return}
     continue;
@@ -239,8 +241,8 @@ async function run(start,whole=false){
   if(token!==epoch)return;
   if(!whole&&(!ready||e.message==='decode'||e.message==='decoder timeout'||e.name==='NotSupportedError'))return fallback(reason);
   ++epoch;clearTimeout(watchdog);
-  if(e.message==='large')say('이 기기에서 한 번에 열기에는 파일이 너무 큽니다.','Too large for this device without streaming support.');
-  else say('파일을 다시 열어 주세요.','Reopen the file to retry.');
+  if(e.message==='large')say(ui.streamingError);
+  else say(ui.reopen);
  }
 }
 function fallback(cause){
@@ -252,7 +254,7 @@ function fallback(cause){
  if(url){v.removeAttribute('src');v.load();URL.revokeObjectURL(url);url=null}
  run(0,true);
 }
-v.onerror=()=>{if(!fullFile)fallback(!sb?(objectMode?'object-open':'media-open'):v.error?.code===3?'media-decode':v.error?.code===4?'media-format':'media-error');else say('파일을 재생할 수 없습니다.','Cannot play this file.')};
+v.onerror=()=>{if(!fullFile)fallback(!sb?(objectMode?'object-open':'media-open'):v.error?.code===3?'media-decode':v.error?.code===4?'media-format':'media-error');else say(ui.playbackError)};
 let lastWait=-10000;
 v.addEventListener('waiting',()=>{
  if(!ready||fullFile||v.seeking||v.paused||performance.now()-lastWait<2500)return;

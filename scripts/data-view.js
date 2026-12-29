@@ -19,7 +19,7 @@ function pager(box,total,at,limit,move){
 	next.disabled=at+limit>=total;
 	box.replaceChildren(prev,el("span",total?(at+1)+"–"+Math.min(at+limit,total)+" / "+total:"0"),next);
 }
-export function csvView(main,text,ext,ko){
+export function csvView(main,text,ext,ui){
 	const {data,errors}=Papa.parse(text,{preview:150002,delimiter:ext==="tsv"?"\t":"",delimitersToGuess:[",","\t",";","|"],skipEmptyLines:false});
 	if(errors.some(e=>e.type==="Quotes"))throw Error("csv");
 	if(/[\r\n]$/.test(text))data.pop();
@@ -34,7 +34,7 @@ export function csvView(main,text,ext,ko){
 	const resize=new ResizeObserver(()=>paint());
 	resize.observe(grid);
 	grid.onscroll=()=>paint();
-	const toggle=button(ko?"첫 행 제목":"Header",()=>{header=!header;sort=-1;filter(query);});
+	const toggle=button(ui.header,()=>{header=!header;sort=-1;filter(query);});
 	bar.append(toggle,total);main.append(bar,grid,detail);
 	const collator=new Intl.Collator(undefined,{numeric:true});
 	function filter(q){
@@ -47,7 +47,7 @@ export function csvView(main,text,ext,ko){
 	}
 	function draw(){
 		toggle.setAttribute("aria-pressed",String(header));
-		total.textContent=rows.length.toLocaleString()+(ko?"행":" rows");
+		total.textContent=ui.rows.replace("%s",rows.length.toLocaleString());
 		selected="";
 		const t=el("table"),h=t.createTHead().insertRow(),body=t.createTBody();
 		if(virtual){
@@ -92,7 +92,7 @@ export function csvView(main,text,ext,ko){
 	return filter;
 }
 
-export function jsonView(main,text,ext,ko){
+export function jsonView(main,text,ext,ui){
 	// Avoid allocating an enormous object tree from a small, very dense file.
 	const scanner=createScanner(text,true);
 	let depth=0,count=0;
@@ -125,7 +125,7 @@ export function jsonView(main,text,ext,ko){
 			if(box.childElementCount>1)return;
 			const list=children(node);
 			let index=0;
-			const more=button(ko?"더 보기":"More",add);
+			const more=button(ui.more,add);
 			function add(){
 				more.remove();
 				for(const [k,v] of list.slice(index,index+80))box.append(row(k,v));
@@ -140,8 +140,8 @@ export function jsonView(main,text,ext,ko){
 	}
 	function reset(){
 		tree.replaceChildren(row("$",root,true));
-		bar.replaceChildren(button(ko?"접기":"Collapse",()=>{tree.querySelectorAll("details").forEach(d=>d.open=false);}),
-			button(ko?"처음으로":"Reset",reset));
+		bar.replaceChildren(button(ui.collapse,()=>{tree.querySelectorAll("details").forEach(d=>d.open=false);}),
+			button(ui.reset,reset));
 	}
 	return q=>{
 		if(!q){reset();return;}

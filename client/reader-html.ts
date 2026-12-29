@@ -1,11 +1,13 @@
+import { labels } from "../shared/i18n";
 import { readerScript } from "./reader-bundle";
 import type { PluginFilePanelProps } from "@getpaseo/plugin/client";
 
 export { textExtensions as readerExtensions } from "../shared/documents";
 export function readerHtml(data: {
-	position?:Record<string,string|number>; text: string; ext: string; ko: boolean; readOnly?: boolean; revision?: string; colors: PluginFilePanelProps["theme"]["colors"]; line?: number; end?: number;
+	position?:Record<string,string|number>; text: string; ext: string; locale: string; readOnly?: boolean; revision?: string; colors: PluginFilePanelProps["theme"]["colors"]; line?: number; end?: number;
 }) {
-	const payload = JSON.stringify(data).replace(/</g, "\\u003c");
+	const ui = labels(data.locale);
+	const payload = JSON.stringify({ ...data, ui }).replace(/</g, "\\u003c");
 	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 *{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--surface0);color:var(--foreground);font:16px/1.7 system-ui}
@@ -33,8 +35,8 @@ mark{background:#ffde76;color:#261f00}mark.active{background:#ff904f;color:#1a0d
 .grid,.tree{flex:1;min-height:0;overflow:auto}.grid{overflow-anchor:none}.grid .windowed th:first-child{width:64px}.grid .windowed tbody :is(th,td){height:var(--row-height);padding-block:0;line-height:20px}.grid .windowed td.spacer{padding:0;border:0;pointer-events:none}.grid table{border-spacing:0;border-collapse:separate}.grid td,.grid th{border-width:0 1px 1px 0;max-width:230px;overflow:hidden;text-overflow:ellipsis;height:39px;text-align:left}.grid th{position:sticky;background:var(--surface1);z-index:1}.grid thead th{top:0;padding:0 6px}.grid tr>:first-child{left:0;text-align:center;color:var(--foregroundMuted)}.grid thead th:first-child{z-index:2}.grid td{cursor:pointer}.grid th button{max-width:215px;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:650}.grid .hit,.grid .selected{background:var(--surface2);color:var(--accent)}.grid .selected{outline:2px solid var(--accent);outline-offset:-2px}.detail:not(:empty){max-height:120px;overflow:auto;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;border-top:1px solid var(--border)}
 .tree{padding:8px 14px 40px;font:14px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}.tree details>*:not(summary){margin-left:14px}.tree details{border-left:1px solid var(--border)}.tree summary,.pair{padding:9px 6px;border-bottom:1px solid var(--border)}.tree summary{cursor:pointer}.tree summary::marker,.tree button{color:var(--accent)}.key{font-weight:600}.val{margin-left:12px;color:var(--foregroundMuted)}.string{color:var(--statusSuccess)}.boolean,.number{color:var(--statusWarning)}
 </style></head><body>
-<header><input type="search" maxlength="128" aria-label="${data.ko?"찾기":"Find"}"><output></output>
-<button id="prev" aria-label="${data.ko?"이전":"Previous"}">↑</button><button id="next" aria-label="${data.ko?"다음":"Next"}">↓</button>
+<header><input type="search" maxlength="128" aria-label="${ui.find}"><output></output>
+<button id="prev" aria-label="${ui.previous}">↑</button><button id="next" aria-label="${ui.next}">↓</button>
 <button id="wrap"></button><button id="mode"></button></header><main></main>
 <script type="application/json" id="payload">${payload}</script><script>${readerScript}</script></body></html>`;
 }

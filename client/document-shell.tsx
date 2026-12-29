@@ -1,3 +1,4 @@
+import { fileSize, labels } from "../shared/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { useRpc, useTranslation, useWorkspaceLayout, type PluginFile, type PluginFilePanelProps } from "@getpaseo/plugin/client";
@@ -11,15 +12,10 @@ type Props=Pick<PluginFilePanelProps,"theme"|"workspaceId"|"tab"|"layout"> & {
 	path:string; agentId?:string; file?:PluginFile; dismiss?:()=>void; children:(title:ReactNode)=>ReactNode;
 };
 const leaf=(path:string)=>path.split(/[\\/]/).pop()||path;
-function size(n:number){
-	if(n<1024)return n+" B";
-	const i=Math.min(3,Math.floor(Math.log(n)/Math.log(1024)));
-	return (n/1024**i).toFixed(1)+" "+["B","KiB","MiB","GiB"][i];
-}
 
 export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,dismiss,children}:Props){
 	const tabs=useWorkspaceLayout(workspaceId);
-	const {locale}=useTranslation(messages), ko=/^ko\b/i.test(locale);
+	const {locale}=useTranslation(messages), ui=labels(locale);
 	const colors=theme.colors, read=useRpc(documentInfo);
 	const [visible,setVisible]=useState(false),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
 	const [info,setInfo]=useState<Awaited<ReturnType<typeof read>>>();
@@ -53,20 +49,20 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 		try{
 			const result=await read({path,agentId});
 			if(ticket.current===id)setInfo(result);
-		}catch{if(ticket.current===id)setNote(ko?"파일 정보를 읽지 못했어요.":"Cannot read file information.");}
+		}catch{if(ticket.current===id)setNote(ui.fileInfoError);}
 	}
 	function openOriginal(target:string){
 		try{
 			if(tabs.get().focusedTabId!==tab.id)return;
 			tabs.open({panelId:"paseo/file",params:{path:target}});
 			close();
-		}catch{setNote(ko?"파일을 열지 못했어요.":"Unable to open the file.");}
+		}catch{setNote(ui.openError);}
 	}
-	const hint=ko?"파일 상단의 ⋯ → 다운로드에서 원본을 저장하거나 공유하세요.":"Use ⋯ → Download in the file header to save or share the original.";
+	const hint=ui.downloadHint;
 	async function share(){
 		if(!directShare||busy||!file)return;
 		const id=ticket.current;
-		setBusy(true);setNote(ko?"원본 준비 중…":"Preparing original…");
+		setBusy(true);setNote(ui.preparingOriginal);
 		try{
 			const url=await file.url();
 			if(id!==ticket.current)return;
@@ -76,7 +72,7 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 		}catch{if(id===ticket.current)setNote(hint);}
 		finally{if(mounted.current)setBusy(false);}
 	}
-	const label=ko?"파일 정보 및 이동":"File information and navigation";
+	const label=ui.fileInfo;
 	const title=<View style={{flex:1,minWidth:0}} {...pan}>
 		<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={()=>void show()}
 			style={{height:44,alignItems:"center",paddingHorizontal:8,flexDirection:"row",gap:6}}>
@@ -96,22 +92,22 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 		{children(title)}
 		{visible&&<Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={["portrait","landscape"]}>
 			<View style={{flex:1,backgroundColor:"#0007",alignItems:"center",justifyContent:"center",padding:18}}>
-				<Pressable accessibilityLabel={ko?"닫기":"Close"} onPress={close} style={{position:"absolute",inset:0}}/>
+				<Pressable accessibilityLabel={ui.close} onPress={close} style={{position:"absolute",inset:0}}/>
 				<View style={{width:"100%",maxWidth:460,maxHeight:"88%",backgroundColor:colors.surface0,borderRadius:20}}>
 					<ScrollView contentContainerStyle={{padding:18,gap:9}}>
 						<View style={{flexDirection:"row",alignItems:"center"}}>
 							<Text selectable style={{flex:1,color:colors.foreground,fontSize:18,fontWeight:"600"}}>{info?.name||leaf(path)}</Text>
-							<Pressable accessibilityRole="button" accessibilityLabel={ko?"닫기":"Close"} onPress={close} style={{padding:12}}>
+							<Pressable accessibilityRole="button" accessibilityLabel={ui.close} onPress={close} style={{padding:12}}>
 								<Icon name="X" size={20} color={colors.foreground}/>
 							</Pressable>
 						</View>
-						{info?<><Text style={{fontSize:13,color:colors.foregroundMuted}}>{size(info.size)} · {new Date(info.modified).toLocaleString()}</Text>
+						{info?<><Text style={{fontSize:13,color:colors.foregroundMuted}}>{fileSize(info.size,locale,"file")} · {new Date(info.modified).toLocaleString()}</Text>
 							<Text selectable style={{fontSize:13,color:colors.foregroundMuted,marginBottom:6}}>{info.path}</Text>
-							{action("Copy",ko?"경로 복사":"Copy path",()=>void copyText(info.path).then(()=>setNote(ko?"복사했어요.":"Copied."),()=>setNote(ko?"경로를 길게 눌러 복사하세요.":"Press and hold the path to copy.")))}
-							{!file?action("File",ko?"원본 파일 열기":"Open original file",()=>openOriginal(info.path)):
-								directShare? action("Share",ko?"원본 저장·공유":"Save or share original",()=>void share()):null}
+							{action("Copy",ui.copyPath,()=>void copyText(info.path).then(()=>setNote(ui.copied),()=>setNote(ui.holdCopy)))}
+							{!file?action("File",ui.original,()=>openOriginal(info.path)):
+								directShare? action("Share",ui.share,()=>void share()):null}
 							{!directShare&&<Text style={{fontSize:13,color:colors.foregroundMuted}}>{hint}</Text>}
-						</>:!note&&<Text style={{color:colors.foregroundMuted}}>{ko?"불러오는 중…":"Loading…"}</Text>}
+						</>:!note&&<Text style={{color:colors.foregroundMuted}}>{ui.loading}</Text>}
 						{!!note&&<Text accessibilityLiveRegion="polite" style={{color:colors.foreground}}>{note}</Text>}
 					</ScrollView>
 				</View>

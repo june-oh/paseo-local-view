@@ -1,6 +1,6 @@
 const config = window.lobiOffice;
 const root = document.querySelector("main"), note = document.getElementById("note");
-const ko = navigator.language.startsWith("ko");
+const ui = config.ui;
 const requests = new Map();
 let sequence = 0, saved, done = false;
 let capture = () => ({ y: scrollY, x: scrollX });
@@ -40,7 +40,7 @@ function record(){
 }
 addEventListener("scroll",record,true);
 addEventListener("click",record,true);
-export {root, ko};
+export {root, ui};
 export async function start(render) {
 	send("viewReady");
 	try {
@@ -54,7 +54,7 @@ export async function start(render) {
 		if (saved) requestAnimationFrame(() => restore(saved));
 	} catch (e) {
 		root.replaceChildren();
-		note.textContent = ko ? "문서를 표시할 수 없어요. 파일 형식과 내용을 확인해 주세요." : "Unable to display this document. Check its format and contents.";
+		note.textContent = ui.documentError;
 	}
 }
 
@@ -87,7 +87,7 @@ export function pages(nodes, onScale) {
 			}
 			waiting.get(index).then(url=>{
 				if(bg) el.style.backgroundImage='url("'+url+'")'; else el.src=url;
-			}).catch(()=>{el.title=ko?"이미지 로드 실패":"Image unavailable";});
+			}).catch(()=>{el.title=ui.imageError;});
 		}
 	}
 	const images = new IntersectionObserver(list=>{

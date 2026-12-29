@@ -1,4 +1,4 @@
-export function markdownLinks(revision,readOnly,status,ko){
+export function markdownLinks(revision,readOnly,status,ui){
 	const links=new Map();
 	let seq=0, observer;
 	function node(target,content,image=false){
@@ -15,7 +15,7 @@ export function markdownLinks(revision,readOnly,status,ko){
 		const link=links.get(m.id);
 		if(!link?.el)return;
 		if(m.error){
-			if(!link.image||link.clicked)status(ko?"링크를 열 수 없어요":"Cannot open link");
+			if(!link.image||link.clicked)status(ui.linkError);
 			return;
 		}
 		if(!link.image||!/^data:image\/(png|jpeg|gif|webp|avif|bmp);base64,/.test(m.url))return;
@@ -49,7 +49,7 @@ export function markdownLinks(revision,readOnly,status,ko){
 					for(const h of article.querySelectorAll("h1,h2,h3,h4,h5,h6")){
 						if(h.textContent.trim().toLowerCase().replace(/\s+/g,"-")===slug)return h.scrollIntoView();
 					}
-					return status(ko?"제목을 찾지 못했어요":"Heading not found");
+					return status(ui.missingHeading);
 				}
 				link.clicked=true;
 				send("mdOpen",id);

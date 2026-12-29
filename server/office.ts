@@ -1,3 +1,4 @@
+import { frameLabels } from "../shared/i18n";
 import { realpath, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -39,7 +40,7 @@ async function picture(path: string, size: number, modified: number, entry: Entr
 	finally { zip.close(); }
 }
 
-export async function officePage(session: Session, path: string) {
+export async function officePage(session: Session, path: string, locale?: string) {
 	const kind = extname(path).slice(1).toLowerCase() as keyof typeof roots;
 	if (!Object.hasOwn(roots, kind) || (await realpath(path)) !== path) throw Error(error);
 	const info = await stat(path);
@@ -85,6 +86,6 @@ export async function officePage(session: Session, path: string) {
 		const config = JSON.stringify({ payload, prefix, count: assets.size, id: session.id });
 		return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5">' +
 			'<style>body{margin:0;background:#202125;color:#ddd;font:14px system-ui}#note{padding:24px;text-align:center}</style></head>' +
-			'<body><div id="note" role="status">…</div><main></main><script>window.lobiOffice=' + config + ";" + script + "</script></body></html>";
+			'<body><div id="note" role="status">…</div><main></main><script>window.lobiOffice=' + config + ";window.lobiOffice.ui=" + frameLabels(locale) + ";" + script + "</script></body></html>";
 	} finally { active--; }
 }

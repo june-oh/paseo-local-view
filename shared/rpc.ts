@@ -7,6 +7,7 @@ const piece = { text: z.string(), more: z.string().nullable() };
 export const openPage = defineRpc({
 	name: "page.open",
 	input: z.object({
+		locale: z.string().max(32).optional(),
 		target: z.string().trim().min(1).max(4000),
 		archivePhoto: z.object({path:z.string().max(4000),version:z.string().max(100)}).optional(),
 		agentId: z.string().max(200).optional(),
