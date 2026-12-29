@@ -7,6 +7,7 @@ import { HtmlFrame, type HtmlFrameHandle, Icon, TextInput } from "@getpaseo/plug
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Linking, Modal, SafeAreaView, StatusBar, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { MediaSurface } from "./media-surface";
+import { pageTitle } from "./tab-title";
 import { AUDIO, FILE_HOST, HTML, IMAGE, VIDEO } from "../shared/links";
 import { lastPosition, rememberPosition } from "./positions";
 import { pdfFind, live, liveSend, more, openPage, pageFetch, videoPart, videoTiming } from "../shared/rpc";
@@ -27,7 +28,7 @@ function shown(url: string) {
 export interface Exit { overlay?: boolean; shown(): boolean; go(): void }
 
 type ArchivePhoto = {path:string;version:string};
-export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, documentTitle }: PluginScreenProps & { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, documentTitle, onPageTitle }: PluginScreenProps & { onPageTitle?: (title:string) => void; documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const [target, setTarget] = useState(params.u ?? "");
 	useEffect(() => { if (params.u) setTarget(params.u); }, [params.u]);
 	const agentId = params.a;
@@ -35,7 +36,7 @@ export function Viewer({ theme, params, subscribe, exit, navigation, archivePhot
 	const mediaExit = exit ?? (localMedia && navigation && agentId
 		? { shown: () => false, go: () => navigation.openAgent({ agentId }) }
 		: localMedia && !params.u ? { shown: () => true, go: () => setTarget("") } : undefined);
-	return target ? <PageView documentTitle={documentTitle} key={target} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
+	return target ? <PageView onPageTitle={onPageTitle} documentTitle={documentTitle} key={target} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
 }
 
 function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) {
@@ -54,7 +55,7 @@ function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) 
 	</View>;
 }
 
-function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, documentTitle }: { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, documentTitle, onPageTitle }: { onPageTitle?: (title:string) => void; documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const t = useLabels();
 	const { colors } = theme;
 	const segment = useRpc(videoPart);
@@ -89,6 +90,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const load = useCallback(async (to: string, step: "new" | "replace" | "back" = "replace", form?: { type: string; body: string }) => {
 		pending.current = null; restore.current = null;
 		const mine = ++turn.current, from = current.current;
+		onPageTitle?.(pageTitle(to) ?? "");
 		setBusy(true); setFailure(null); setAddress(to);
 		try {
 			const got = await read({ target: archivePhoto ? target : to, archivePhoto, agentId, session: session.current, form });
@@ -102,12 +104,13 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			if (step === "new") setTrail(old => [...old, from]);
 			if (step === "back") setTrail(old => old.slice(0, -1));
 			setPage({ office: got.office, photo: got.photo, pdf: got.pdf, video: got.video, key: mine, session: got.session, url: got.url, title: got.title, html, csp: got.csp });
+			onPageTitle?.(got.title);
 		} catch (error) {
 			if (mine === turn.current) setFailure(error instanceof Error ? error.message : String(error));
 		} finally {
 			if (mine === turn.current) setBusy(false);
 		}
-	}, [agentId, hangUp, read, rest, archivePhoto, target]);
+	}, [agentId, hangUp, read, rest, archivePhoto, target, onPageTitle]);
 	useEffect(() => { void load(target); }, [target]);
 	useEffect(() => () => { turn.current++; hangUp(); }, [hangUp]);
 

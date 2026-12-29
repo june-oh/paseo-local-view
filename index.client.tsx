@@ -2,7 +2,7 @@ import type { PluginClientContext, PluginFilePanelProps, PluginScreenProps, Plug
 import { chatPreview } from "./client/chat-photo";
 import { repairLink } from "./shared/rpc";
 import { useRpc, useAgent, useWorkspaceLayout, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, View as NativeView } from "react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import { photoParts, repairFileLinks } from "./client/inline-photo";
@@ -12,6 +12,7 @@ import { messages } from "./client/i18n";
 import { catchTaps } from "./client/taps";
 import { Archive } from "./client/archive";
 import { DocumentShell } from "./client/document-shell";
+import { HTTP_PAGE, pageTitle } from "./client/tab-title";
 import { closePage } from "./client/close-page";
 import {documentGroup} from "./shared/documents";
 import { Reader } from "./client/reader";
@@ -119,7 +120,11 @@ export default function contribute(client: PluginClientContext) {
 	};
 	const Page = ({ params, ...props }: PluginWorkspacePanelProps<z.output<typeof PAGE>>) => {
 		const { setTitle } = props.tab;
-		useEffect(() => { setTitle(params.path.split(/[\\/]/).pop() || null); }, [params.path, setTitle]);
+		const [loaded, setLoaded] = useState<{path:string; title:string}>();
+		const onPageTitle = useCallback((title: string) => setLoaded({path: params.path, title}), [params.path]);
+		const isWebPage = HTTP_PAGE.test(params.path);
+		const tabTitle = pageTitle(params.path, loaded?.path === params.path ? loaded.title : undefined);
+		useEffect(() => { setTitle(tabTitle); }, [tabTitle, setTitle]);
 		const tabs = useWorkspaceLayout(props.workspaceId), tabId = props.tab.id;
 		const [openedCompact] = useState(props.layout.compact);
 		const compact = (AUDIO.test(params.path) || VIDEO.test(params.path) || IMAGE.test(params.path)) && props.layout.platform !== "web"
@@ -128,8 +133,10 @@ export default function contribute(client: PluginClientContext) {
 			shown: () => tabs.get().focusedTabId === tabId,
 			go: () => closePage(tabs,tabId,params.agentId),
 		} : undefined, [compact, tabs, tabId, params.agentId]);
-		const render=(label?:React.ReactNode)=><Viewer {...props} documentTitle={label} exit={exit} params={{ u: params.path, ...(params.agentId ? { a: params.agentId } : {}) }} subscribe={client.subscribe.bind(client)} />;
-		return documentGroup(params.path)&&!/^https?:/i.test(params.path)?
+		const render=(label?:React.ReactNode)=><Viewer {...props} documentTitle={label} exit={exit}
+			onPageTitle={isWebPage ? onPageTitle : undefined}
+			params={{ u: params.path, ...(params.agentId ? { a: params.agentId } : {}) }} subscribe={client.subscribe.bind(client)} />;
+		return documentGroup(params.path)&&!isWebPage?
 			<DocumentShell {...props} key={params.path} path={params.path} agentId={params.agentId} dismiss={exit?.go}>{render}</DocumentShell>:render();
 	};
 	const addPage = () => {

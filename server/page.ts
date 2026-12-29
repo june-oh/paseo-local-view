@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { bridge, WHOLE } from "./bridge";
 import { SHIMS } from "./shims";
-import { type Answer, mimeOf, readUrl, type Session } from "./source";
+import { type Answer, FILE_ORIGIN, mimeOf, readUrl, type Session } from "./source";
 
 const BUDGET = 3 * 1024 * 1024;
 
@@ -34,24 +34,27 @@ async function swap(text: string, pattern: RegExp, next: (m: RegExpMatchArray) =
 
 export async function buildPage(session: Session, answer: Answer) {
 	const url = answer.url;
-	const type = (answer.headers["content-type"] ?? mimeOf(new URL(url).pathname)).split(";")[0].trim().toLowerCase();
-	const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || new URL(url).host);
+	const { origin, pathname, host } = new URL(url);
+	const type = (answer.headers["content-type"] ?? mimeOf(pathname)).split(";")[0].trim().toLowerCase();
+	const name = decodeURIComponent(pathname.split("/").pop() || host);
+	const fallback = origin === FILE_ORIGIN ? name : host;
 	// Two quick taps on a button are two taps, not a zoom. Two fingers still zoom, and the page's own styles come later.
 	const head = (extra = "") => `<script>${shutScript(bridge(url, extra))}</script><style>html{touch-action:manipulation}</style>`;
 	const none = { resourceDomains: [], connectDomains: [] };
 	if (type.startsWith("image/"))
-		return { title: name, csp: none, html: `<html><head>${head()}<style>html,body{margin:0;min-height:100%}body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:repeating-conic-gradient(#e9e9ec 0 25%,#fff 0 50%) 0 0/20px 20px}img{max-width:100%;height:auto}</style></head><body><img alt="${escape(name)}" src="data:${type};base64,${answer.body.toString("base64")}"></body></html>` };
+		return { title: fallback, csp: none, html: `<html><head>${head()}<style>html,body{margin:0;min-height:100%}body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:repeating-conic-gradient(#e9e9ec 0 25%,#fff 0 50%) 0 0/20px 20px}img{max-width:100%;height:auto}</style></head><body><img alt="${escape(name)}" src="data:${type};base64,${answer.body.toString("base64")}"></body></html>` };
 	if (type !== "text/html" && type !== "application/xhtml+xml") {
 		let text = answer.body.toString("utf8");
 		if (type.endsWith("json")) try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* Show it as it came. */ }
-		return { title: name, csp: none, html: `<html><head>${head()}<style>body{margin:0;padding:14px;background:#fff;color:#1c1c1e;font:13px/1.5 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap;word-break:break-word}</style></head><body><pre>${escape(text)}</pre></body></html>` };
+		return { title: fallback, csp: none, html: `<html><head>${head()}<style>body{margin:0;padding:14px;background:#fff;color:#1c1c1e;font:13px/1.5 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap;word-break:break-word}</style></head><body><pre>${escape(text)}</pre></body></html>` };
 	}
 
 	const charset = /charset=["']?([\w-]+)/i.exec(answer.headers["content-type"] ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(answer.body.subarray(0, 2048).toString("latin1"))?.[1] ?? "utf-8";
 	let html: string;
 	try { html = new TextDecoder(charset).decode(answer.body); } catch { html = answer.body.toString("utf8"); }
 	html = html.replace(/^\s*<!doctype[^>]*>/i, "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "");
-	const title = unescape(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1].replace(/\s+/g, " ").trim() ?? "") || name;
+	const title = unescape(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1].replace(/\s+/g, " ").trim() ?? "")
+		|| fallback;
 	const base = new URL(attribute(/<base\b([^>]*)>/i.exec(html)?.[1] ?? "", "href") ?? "", url).href;
 	html = html.replace(/<base\b[^>]*>/gi, "");
 
