@@ -4,6 +4,7 @@ export const FILE_HOST = "local.file";
 export const OFFICE = /\.(?:docx|pptx|xlsx)$/i;
 export const PDF = /\.pdf$/i;
 export const HTML = /\.x?html?$/i;
+export const GALLERY_PREVIEW = /\.(?:png|jpe?g|gif|webp)$/i;
 export const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|heic|heif|tiff?)$/i;
 
 /** An http(s) address on this computer, or null. */
@@ -23,7 +24,7 @@ export function trimLinkBoundary(path: string) {
 export function cleanPath(raw: string): string | null {
 	let path = trimLinkBoundary(raw.trim()).trim();
 	if (/^(?:file|sandbox):/i.test(path)) path = path.replace(/^file:\/\/(?:localhost)?|^sandbox:/i, "");
-	else if (/^[a-z][a-z0-9+.-]+:/i.test(path)) return null;
+	else if (!/^[a-z]:[\\/]/i.test(path) && /^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
 	if (/%[0-9a-f]{2}/i.test(path)) try { path = decodeURIComponent(path); } catch { /* A literal percent sign. */ }
 	path = path.replace(/^\/(?=[A-Za-z]:[\\/])/, "");
 	// Windows would sign in to the server that such a path names.

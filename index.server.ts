@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { gzip as deflate } from "node:zlib";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { inspectMovie, moviePart, readOriginal, closeMovie, type Movie } from "./server/movie";
-import { album } from "./server/photos";
+import { album, selectedAlbum, galleryStill, previewRatio, firstPhoto } from "./server/photos";
 import { gallery } from "./server/gallery";
 import { player } from "./server/player";
 import { archive } from "./shared/archive";
@@ -18,8 +18,8 @@ import { buildPage, deferPictures } from "./server/page";
 import { checkPort, FILE_ORIGIN, fileUrl, portOf, readUrl, resolvePath, type Session } from "./server/source";
 import { AUDIO, cleanPath, HTML, IMAGE, OFFICE, PDF, VIDEO, loopback } from "./shared/links";
 
-import { repairMissingLink } from "./server/repair";
-import { repairLink, documentInfo } from "./shared/rpc";
+import { repairMissingLink, recoverChatFile } from "./server/repair";
+import { galleryImage, repairLink, documentInfo } from "./shared/rpc";
 import { inspectDocument } from "./server/documents";
 import { markdownFile } from "./server/markdown";
 import { pdfFind, markdownAsset, live, liveSend, more, openPage, pageFetch, videoPart, videoTiming } from "./shared/rpc";
@@ -74,8 +74,12 @@ export default function contribute(server: PluginServerContext) {
 	};
 	const folderOf = async (paseo: PluginHandlerContext["paseo"], agentId?: string) => agentId ? (await paseo.agents.ref(agentId).refresh())?.agent.cwd ?? null : null;
 
-	server.handle(repairLink,async ({path,agentId},{paseo})=>repairMissingLink(path,await folderOf(paseo,agentId)));
+	server.handle(repairLink,async ({path,agentId},{paseo})=>recoverChatFile(path,await folderOf(paseo,agentId)));
 	server.handle(documentInfo,async ({path,agentId},{paseo})=>inspectDocument(path,await folderOf(paseo,agentId)));
+	server.handle(galleryImage,async ({path})=>{
+		const {mime,data}=await galleryStill(path);
+		return {mime,ratio:previewRatio(mime,data),...cut(data.toString("base64"))};
+	});
 	server.handle(markdownAsset,async input=>{
 		const {path,mime,data}=await markdownFile(input);
 		return {path,mime,...(data?cut(data.toString("base64")):{})};
@@ -92,7 +96,7 @@ export default function contribute(server: PluginServerContext) {
 		const {text,more}=cut(content);
 		return {items:result.items,version:result.version,content:text,more,mime:result.mime};
 	});
-	server.handle(openPage, async ({ target, agentId, session: known, form, archivePhoto }, { paseo }) => {
+	server.handle(openPage, async ({ target, agentId, session: known, form, archivePhoto, chatAlbum }, { paseo }) => {
 		if(archivePhoto){
 			if(form)throw Error("Invalid photo request.");
 			const id=randomUUID();
@@ -116,13 +120,35 @@ export default function contribute(server: PluginServerContext) {
 			const video = VIDEO.test(path) || AUDIO.test(path), pdf = PDF.test(path);
 			if (!OFFICE.test(path) && !HTML.test(path) && !IMAGE.test(path) && !video && !pdf) throw new Error("Choose HTML, an Office document, a PDF, an image, audio or a video.");
 			if (video && (form || known && !movies.has(known))) throw Error("Open media directly from Paseo.");
-			const real = await realpath(resolvePath(path, cwd)).catch(() => { throw new Error("No file at " + path); });
+			const requested = resolvePath(path, cwd);
+			const real = await realpath(requested).catch(async error => {
+				if (error.code === "ENOENT" && !known && !form) {
+					const fixed = await repairMissingLink(requested,cwd);
+					if (fixed) return realpath(fixed);
+					return null;
+				}
+				throw error;
+			});
+			if (real === null) return {missingPath:requested};
 			if (IMAGE.test(path) && !form && !known) {
 				const id = randomUUID(), url = fileUrl(real);
 				const photos: Session = { id, roots: [], home: null, cookies: new Map(), blocked, used: Date.now() };
-				const html = gallery(await album(photos, real));
+				let selection;
+				if(chatAlbum && chatAlbum.index<chatAlbum.paths.length){
+					const files=chatAlbum.paths.map(raw=>{
+						const name=cleanPath(raw);
+						if(!name||!IMAGE.test(name))throw Error("Invalid picture.");
+						return resolvePath(name,cwd);
+					});
+					files[chatAlbum.index]=real;
+					selection=selectedAlbum(photos,files,chatAlbum.index);
+				}
+				const group = selection ?? await album(photos, real);
+				const firstUrl = group.prefix + group.index;
+				const initial = await firstPhoto(photos, real, firstUrl);
+				const html = gallery(group,initial);
 				sessions.set(id, photos);
-				return { session: id, photo: true, url, title: basename(real),
+				return { session: id, photo: true, warmPhoto: initial ? undefined : firstUrl, url, title: basename(real),
 					csp: { resourceDomains: [], connectDomains: [] }, ...cut(html) };
 			}
 			if (OFFICE.test(path)) {

@@ -86,9 +86,9 @@ export function pageRatios(summary: string) {
 
 const searchBar=String.raw`
 <style>
-#tools{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px;padding:5px 50px 5px 10px;background:#252627;color:#eee;font:13px system-ui}
+#tools{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px;padding:2px 50px 5px 10px;background:#252627;color:#eee;font:13px system-ui}
 #tools input{font-size:16px;flex:1;min-width:0;border:0;border-radius:9px;background:#393a3c;color:white;padding:9px}
-#tools button{min-width:34px;height:38px;background:transparent;color:white;border:0;font-size:17px}
+#tools button{min-width:44px;height:44px;background:transparent;color:white;border:0;font-size:17px}
 #tools button:disabled{opacity:.35}img{scroll-margin-top:50px}
 </style>
 <div id="tools"><input type="search" maxlength="160"><button id="run">⌕</button><span id="counter"></span><button id="prev">↑</button><button id="next">↓</button></div>`;
@@ -134,8 +134,18 @@ const searchScript=String.raw`<script>
   const {page,offset}=e.detail, img=pages[page];
   if(img)requestAnimationFrame(()=>scrollBy(0,img.getBoundingClientRect().top-48+img.getBoundingClientRect().height*offset));
  });
- let timer;
- addEventListener('scroll',()=>{if(!timer)timer=setTimeout(()=>{
+ let timer, width=innerWidth, anchor=current();
+ // Safari may dispatch scroll before resize. Never sample a changed layout
+ // until the old page and its fractional offset have been restored.
+ addEventListener('resize',()=>{
+  if(width===innerWidth||!innerWidth)return;
+  width=innerWidth;
+  const rect=pages[anchor.page].getBoundingClientRect();
+  scrollBy(0,rect.top-48+rect.height*anchor.offset);
+ });
+ addEventListener('scroll',()=>{
+  if(width===innerWidth)anchor=current();
+  if(!timer)timer=setTimeout(()=>{
   timer=null;parent.postMessage({localView:1,op:'position',data:current()},'*');
  },140);},{passive:true});
 })();

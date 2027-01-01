@@ -1,3 +1,5 @@
+import { trackpad, padStart, padEnd, padStyle } from "./trackpad.ts";
+import { videoSheet } from "./video-sheet.ts";
 // The browser owns playback controls, fullscreen, sound and seeking.
 // Transport blocks need not line up with MP4 boxes. SourceBuffer assembles them.
 export function player(duration: number, audio: boolean, size: number, original = false, sound?: { name: string; mime: string }) {
@@ -7,12 +9,12 @@ export function player(duration: number, audio: boolean, size: number, original 
 	return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body,video{width:100%;height:100%;margin:0;background:#000}video{display:block;object-fit:contain}video:not([src]):not([data-stream]){opacity:0}
 p{position:absolute;top:35%;width:100%;color:white;text-align:center;font:14px system-ui;pointer-events:none}
-${sound ? `body{display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:16px system-ui;color-scheme:dark}
-strong{width:84%;max-width:460px;overflow-wrap:anywhere;text-align:center;max-height:3.9em;overflow:hidden;line-height:1.3}
-audio{width:90%;max-width:480px;height:56px;margin:20px 0 4px}
+${sound ? `#padView{display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:16px system-ui;color-scheme:dark}
+strong{width:min(84%,520px);max-height:35dvh;overflow:auto;max-width:460px;overflow-wrap:anywhere;text-align:center;max-height:3.9em;overflow:hidden;line-height:1.3}
+audio{width:min(90%,560px);max-width:480px;height:56px;margin:20px 0 4px}
 p{position:static;height:2.5em;margin:0;color:#bbb}p[hidden]{display:block;visibility:hidden}
-svg{margin-bottom:24px;color:#ff817b}@media(max-height:300px){svg{display:none}}` : ""}</style></head>
-<body>${sound ? `<svg aria-hidden="true" width="72" height="52" viewBox="0 0 72 52" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M6 22v8M16 14v24M26 5v42M36 19v14M46 10v32M56 16v20M66 23v6"/></svg><strong>${title}</strong><audio controls preload="auto" disableRemotePlayback></audio>` : '<video controls autoplay muted playsinline webkit-playsinline preload="auto" disableRemotePlayback></video>'}<p hidden role="status"></p>
+svg{margin-bottom:24px;color:#ff817b}@media(max-height:300px){svg{display:none}}` : ""}${padStyle}</style></head>
+<body>${padStart}${sound ? `<svg aria-hidden="true" width="72" height="52" viewBox="0 0 72 52" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M6 22v8M16 14v24M26 5v42M36 19v14M46 10v32M56 16v20M66 23v6"/></svg><strong>${title}</strong><audio controls preload="auto" disableRemotePlayback></audio>` : '<main style="height:100%"><video controls autoplay muted playsinline webkit-playsinline preload="auto" disableRemotePlayback></video></main>'}<p hidden role="status"></p>${padEnd}
 <script>
 const duration=${duration},size=${size},v=document.querySelector('${element}'),note=document.querySelector('p');
 const MS=window.ManagedMediaSource||window.MediaSource,original=${original};
@@ -30,6 +32,15 @@ const calls=new Map(),uid=Math.random().toString(36).slice(2);
 let seq=0,epoch=0,ms,sb,url,started=false,fullFile=false,position=0,muted=true,playing=true;
 const say=(ko,en)=>{note.hidden=false;note.textContent=navigator.language.startsWith('ko')?ko:en};
 const send=(op,data,id)=>parent.postMessage({localView:1,op,data,id},'*');
+// Let the system player and a zoomed viewport own their gestures.
+let nativeFull=false;
+function reportGestureOwner(){
+ send('playerGesture',!!(nativeFull||document.fullscreenElement||v.webkitDisplayingFullscreen||(window.visualViewport?.scale??1)>1.01));
+}
+window.visualViewport?.addEventListener('resize',reportGestureOwner);
+document.addEventListener('fullscreenchange',reportGestureOwner);
+v.addEventListener('webkitbeginfullscreen',()=>{nativeFull=true;reportGestureOwner()});
+v.addEventListener('webkitendfullscreen',()=>{nativeFull=false;reportGestureOwner()});
 const began=performance.now();
 let reason='transport';
 function timing(stage,bytes=0,transferMs=0){
@@ -141,7 +152,7 @@ async function run(start,whole=false){
  const chunks=[],split=fragments(),pending=[];
  let requested=0,receivedBytes=0,measuredAt=performance.now(),sampled=false;
  function fill(){
-  while(pending.length<3){
+  while(pending.length<(priming?1:3)){
    pending.push(pull(stream,requested++,start).then(value=>({value}),error=>({error})));
   }
  }
@@ -179,7 +190,7 @@ async function run(start,whole=false){
    if(sb.buffered.length)await update(()=>sb.remove(0,duration+1));
   }
   while(token===epoch){
-   while(!whole&&sb&&token===epoch&&ahead(v.currentTime)>target)await tick();
+   while(!whole&&sb&&token===epoch&&ahead(v.currentTime)>(priming?1:performance.now()<busyUntil?2:target))await tick();
    if(token!==epoch)return;
    // A long pause may have released the PC process.
    if(!whole&&index&&Date.now()-lastPull>110000)return run(Math.max(0,v.currentTime-.1));
@@ -189,6 +200,8 @@ async function run(start,whole=false){
    if(result.error)throw result.error;
    const packet=result.value;
    index++;
+   if(token!==epoch)return;
+   while(!whole&&sb&&token===epoch&&performance.now()<busyUntil&&ahead(v.currentTime)>2)await tick();
    if(token!==epoch)return;
    if(!packet.eof)fill();
    lastPull=Date.now();
@@ -230,6 +243,7 @@ async function run(start,whole=false){
     await deadline(update(()=>sb.appendBuffer(segment)));
    }
    if(token!==epoch)return;
+   if(!ready&&(packet.eof||ahead(v.currentTime)>.4))checkPlayback(true);
    if(packet.eof){
     if(ms.readyState==='open')ms.endOfStream();
     return;
@@ -253,30 +267,184 @@ function fallback(cause){
  run(0,true);
 }
 v.onerror=()=>{if(!fullFile)fallback(!sb?(objectMode?'object-open':'media-open'):v.error?.code===3?'media-decode':v.error?.code===4?'media-format':'media-error');else say('파일을 재생할 수 없습니다.','Cannot play this file.')};
+// A managed source can report a successful append but never present a
+// frame. Bound recovery to a single copy of a small, native-compatible MP4.
+let recovery=0;
+function checkPlayback(startup){
+ if(recovery||soundOnly||fullFile||!original||size>32*1024*1024)return;
+ const at=v.currentTime;
+ recovery=setTimeout(()=>{
+  recovery=0;
+  if(fullFile||document.hidden||v.ended)return;
+  if(startup?ready:v.paused||Math.abs(v.currentTime-at)>.05)return;
+  if(!startup){playing=true;muted=v.muted}
+  fallback('timeout');
+ },1800);
+}
+let priming=false;
 let lastWait=-10000;
 v.addEventListener('waiting',()=>{
  if(!ready||fullFile||v.seeking||v.paused||performance.now()-lastWait<2500)return;
  lastWait=performance.now();
  timing(ahead(v.currentTime)<.2?'empty':'buffered-wait');
 });
-v.onloadedmetadata=()=>{if(position>0){const t=position;position=0;v.currentTime=t}};
+function restorePosition(){
+ if(position>0){const t=position;position=0;v.currentTime=t}
+}
+v.onloadedmetadata=()=>{if(fullFile||soundOnly)restorePosition()};
+v.addEventListener('play',()=>{
+ priming=false;
+ if(ready&&v.currentTime<.2)checkPlayback(false);
+});
 v.onseeking=()=>{
+ if(priming&&v.currentTime<.05)return;
+ priming=false;
  if(!fullFile&&sb&&!ahead(v.currentTime)&&v.currentTime<duration-.05)run(Math.max(0,v.currentTime-.1));
 };
 v.onloadeddata=v.oncanplay=v.onplaying=()=>{
  if((!v.src&&!objectMode)||v.readyState<2)return;
+ if(!ready){clearTimeout(recovery);recovery=0;restorePosition()}
  clearTimeout(watchdog);if(!ready)timing(objectMode?'object-ready':'ready');ready=true;note.hidden=true;
 };
+// Opening a short clip again should not seek away from the first
+// fragment while WebKit is still waiting for a decodable keyframe.
+function resumePoint(time){
+ if(!soundOnly&&duration<=30)return 0;
+ const t=Number(time);
+ return Number.isFinite(t)&&t>0&&(soundOnly||t<duration-2)?t:0;
+}
 function begin(data){
  if(started)return;
- started=true;position=Number(data?.time)||0;muted=data?.muted??!soundOnly;playing=data?.playing??!soundOnly;
+ started=true;position=resumePoint(data?.time);muted=data?.muted??!soundOnly;playing=data?.playing??!soundOnly;
  if(soundOnly&&original&&size<=2000000){fullFile=true;run(0,true)}else if(!MS)fallback('no-source');else run(0);
 }
+// Preview only the target time while dragging. A single seek on release
+// avoids restarting an unbuffered stream on every movement.
+// A play() promise may settle before a managed stream has delivered
+// its first frame at the new position. Check progress, not just paused.
+let seekTimer=0;
+function stopSeekWatch(){
+ clearTimeout(seekTimer);seekTimer=0;
+}
+function watchSeek(at){
+ stopSeekWatch();
+ const since=performance.now();
+ let retried=false,nudged=false,reported=false;
+ function poll(){
+  seekTimer=0;
+  if(document.hidden||v.ended||v.error||nativeFull||document.fullscreenElement)return;
+  const age=performance.now()-since, delta=v.currentTime-at;
+  if(age>10000)return;
+  // Wait for the decoder to leave the old clock before spending the retry.
+  if(delta<-.2||delta>1.5){
+   if(v.seeking)seekTimer=setTimeout(poll,220);
+   return;
+  }
+  if(delta>.08&&!v.paused&&!v.seeking){timing('seek-ok');return}
+  if(v.paused&&!retried){
+   retried=true;timing('seek-paused');
+   v.play().catch(()=>timing('seek-blocked'));
+  }else if(!v.paused&&age>850){
+   if(ahead(at)>.15&&!nudged){
+    nudged=true;timing('seek-buffered');
+    v.currentTime=at+.035;
+    v.play().catch(()=>timing('seek-blocked'));
+   }else if(!reported&&!ahead(at)){
+    reported=true;timing('seek-empty');
+   }
+  }
+  seekTimer=setTimeout(poll,220);
+ }
+ seekTimer=setTimeout(poll,160);
+}
+for(const type of ['touchstart','pointerdown','keydown','pagehide'])window.addEventListener(type,stopSeekWatch,true);
+v.addEventListener('ended',stopSeekWatch);
+let seekOrigin=null,seekHint,seekPlaying=false;
+function scrub(command){
+ if(!command)return;
+ const {phase,fraction}=command;
+ if(phase==='cancel'||phase==='commit'){
+  if(seekHint)seekHint.remove();
+ }
+ if(phase==='cancel'||nativeFull||v.webkitDisplayingFullscreen||document.fullscreenElement||
+    (window.visualViewport?.scale??1)>1.01||!v.readyState||!Number.isFinite(fraction)){
+  seekOrigin=null;seekHint?.remove();return;
+ }
+ const length=Number.isFinite(v.duration)?v.duration:duration;
+ if(!length)return;
+ if(seekOrigin===null){
+  seekOrigin=v.currentTime;
+  seekPlaying=command.resume??(!v.paused&&!v.ended);
+ }
+ // Landing exactly at duration fires ended and prepareReplay rewinds to zero.
+ const end=seekPlaying?Math.max(seekOrigin,length-Math.min(1,length*.15)):length;
+ const time=Math.max(0,Math.min(end,seekOrigin+fraction*Math.min(90,length)));
+ if(phase==='commit'){
+  if(Math.abs(fraction)>.02){
+   stopSeekWatch();
+   playing=seekPlaying;
+   v.currentTime=time;
+   // Keep the play request within the original touch release on iOS.
+   if(seekPlaying){watchSeek(time);v.play().catch(()=>timing('seek-blocked'))}
+  }
+  seekOrigin=null;return;
+ }
+ if(!seekHint){
+  seekHint=document.createElement('div');
+  seekHint.style.cssText='position:fixed;left:50%;top:28%;transform:translate(-50%,-50%);pointer-events:none;background:#111d;color:white;padding:7px 14px;border-radius:18px;font:600 15px system-ui;font-variant-numeric:tabular-nums';
+ }
+ if(!seekHint.isConnected)document.body.appendChild(seekHint);
+ const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+ seekHint.textContent=stamp(time)+' / '+stamp(length);
+}
+${sound ? "const busyUntil=0;" : videoSheet}
+${trackpad}
+let padSheet=null,padClose=false;
+bindPad(document.body,e=>{
+ if(nativeFull||document.fullscreenElement||v.webkitDisplayingFullscreen||
+    (padSheet&&padSheet.busy())||!v.readyState)return;
+ const rect=v.getBoundingClientRect();
+ if(e.target===v&&(soundOnly||e.clientY>rect.bottom-82||e.clientY<rect.top+55))return;
+ const resume=!v.paused&&!v.ended;
+ const threshold=padSheet?innerHeight*.34:Math.min(160,innerHeight*.22);
+ let previous=0,decay=0;
+ const fraction=dx=>Math.max(-1,Math.min(1,dx/Math.min(innerWidth,600)));
+ return {
+  // Track the visible displacement, including reversals. Unlike a photo,
+  // don't commit mid-gesture when the scroll first crosses the threshold.
+  vertical:padClose&&padSheet?(position,step)=>{
+   if(step===0)return position;
+   if(step<0){previous=decay=0;return position>0?Math.max(0,position+step*.5):position+step}
+   // A shrinking sequence is usually inertial. Let new acceleration take over.
+   if(step<previous)decay++;
+   else if(step>previous)decay=0;
+   previous=step;
+   const delta=Math.min(step*.5,threshold*.18);
+   return Math.min(innerHeight*.49,position+delta*(decay<3?1:Math.max(.05,.4**(decay-2))));
+  }:null,
+  move(axis,dx,dy){
+   if(axis==='x'&&Math.abs(dx)>=22)scrub({phase:'preview',fraction:fraction(dx),resume});
+   if(axis==='y'&&padSheet)padSheet.move(dy);
+  },
+  end(axis,dx,dy,n){
+   if(axis==='x')return scrub({phase:Math.abs(dx)>=30?'commit':'cancel',fraction:fraction(dx),resume});
+   const close=padClose&&n>=3&&dy>=threshold;
+   const expand=!soundOnly&&n>=2&&dy<=-85;
+   if(padSheet)return padSheet.end(close,expand);
+   if(close)send('videoClose');
+   else if(expand)send('videoExpand');
+  },
+  cancel(){scrub({phase:'cancel'});padSheet?.reset()}
+ };
+});
 window.addEventListener('message',e=>{
  const m=e.data;if(!m||m.localView!==1)return;
+ if(m.op==='padConfig'){padClose=!!m.data;return}
+ if(!soundOnly&&m.op==='videoLayout'){mountSheet(m.data);return}
+ if(m.op==='scrub'){scrub(m.data);return}
  if(m.op==='resumeMedia'){
   if(!started)begin(m.data);
-  else if(m.data.time>0){if(v.readyState)v.currentTime=m.data.time;else position=m.data.time}
+  else if(resumePoint(m.data?.time)){if(v.readyState>=2)v.currentTime=m.data.time;else position=m.data.time}
   return;
  }
  if(m.op==='captureView'){send('viewState',{time:v.currentTime,playing:!v.paused,muted:v.muted});return}
@@ -290,6 +458,18 @@ function rememberTime(){
 }
 v.addEventListener('timeupdate',rememberTime);
 v.addEventListener('ended',rememberTime);
+// WebKit may evict the beginning of a managed stream. Reuse buffered
+// frames when possible and prepare only the start of a missing range.
+function prepareReplay(){
+ if(soundOnly||!v.ended)return;
+ clearTimeout(recovery);recovery=0;
+ v.pause();
+ position=0;
+ priming=!!(!fullFile&&sb&&!ahead(0));
+ v.currentTime=0;
+ if(priming)run(0);
+}
+v.addEventListener('ended',prepareReplay);
 send('viewReady');setTimeout(()=>begin(),40);
 </script></body></html>`;
 }

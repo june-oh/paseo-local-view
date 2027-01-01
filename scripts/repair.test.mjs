@@ -40,3 +40,29 @@ test("do not guess a file or redirect an existing path, traversal or link outsid
   assert.equal(await repairMissingLink(path,root),null,path);
  assert.equal(await repairMissingLink("\u200bother.txt",null),null);
 });
+
+test("wide chat tabs repair an invisible prefix even with a separate card renderer",async t=>{
+ const {recoverChatFile}=await import("../server/repair.ts");
+ const root=await mkdtemp(join(tmpdir(),"lobi-wide-"));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const folder=join(root,"_workspace","android","lobi-work");
+ await mkdir(folder,{recursive:true});
+ const file=join(folder,"02-Noon.png");
+ await writeFile(file,"ok");
+ const chat={id:"a",panelId:"paseo/agent",params:{agentId:"a"},paneId:"main"};
+ const prev={explorer:{visible:false},focusedTabId:"a",tabs:[chat],panes:[{id:"main",activeTabId:"a"}],focusedPaneId:"main"};
+ for(const mark of ["\u200b","%E2%80%8B"]){
+  const path=join(root,mark+"_workspace","android","lobi-work","02-Noon.png");
+  const tab={id:"b",panelId:"paseo/file",params:{path},paneId:"main"};
+  const next={...prev,tabs:[chat,tab],focusedTabId:"b",panes:[{id:"main",activeTabId:"b"}]};
+  assert.equal(chatPreview(prev,next,"a",true)?.kind,"repair");
+  assert.equal(await recoverChatFile(path,root),file);
+  assert.equal(chatPreview(prev,next,"another",true),undefined);
+  assert.equal(chatPreview({...prev,tabs:next.tabs},next,"a",true),undefined);
+  assert.equal(chatPreview(prev,{...next,tabs:[chat,{...tab,modified:true}]},"a",true),undefined);
+ }
+ assert.equal(await recoverChatFile(file,root),null);
+ assert.equal(await recoverChatFile("missing.png",root),join(root,"missing.png"));
+ for(const path of ["../bad.png","\u200b../bad.png","\u200b//host/a.png","//host/x.png","bad.exe","\u200bhttps://example.org/x.png"])
+  assert.equal(await recoverChatFile(path,root),null);
+});

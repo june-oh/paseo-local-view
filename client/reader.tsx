@@ -1,3 +1,4 @@
+import {useViewerEscape,frameEscape} from "./viewer-escape";
 import { useRef, useMemo, useSyncExternalStore, useCallback } from "react";
 import { Text } from "react-native";
 import { openExternalUrl, useWorkspaceLayout, useRpc, useTranslation, useFileText, type PluginFilePanelProps } from "@getpaseo/plugin/client";
@@ -30,8 +31,15 @@ function Document({file,theme,params,workspaceId,layout,tab}: PluginFilePanelPro
 	const ko = /^ko(-|$)/i.test(locale);
 	const frame = useRef<HtmlFrameHandle>(null);
 	const session = useMemo(() => ({ revision: Math.random().toString(36), text, saving: false }), [file, text]);
+	function escapeReader(){
+		const state=tabs.get();
+		if(session.saving||state.focusedTabId!==tab.id||!state.tabs.some(t=>t.id===tab.id&&!t.modified))return false;
+		tabs.close(tab.id);return true;
+	}
+	useViewerEscape(escapeReader);
 	const onMessage = async (value: unknown) => {
 		const m = value as { op?: string; revision?: string; offset?: number; checked?: boolean; id?: number; target?:string; data?:unknown };
+		if(m?.op==="viewerEscape"){escapeReader();return;}
 		if(m?.revision!==session.revision)return;
 		if(m.op==="position")return rememberPosition(file.path,m.data);
 		if((m.op==="mdImage"||m.op==="mdOpen")&&typeof m.target==="string"&&/\.m(?:d|arkdown)$/i.test(file.path)){
@@ -77,8 +85,8 @@ function Document({file,theme,params,workspaceId,layout,tab}: PluginFilePanelPro
 	const html = useMemo(() => text === undefined || text.includes("\0") ? null :
 		readerHtml({ position:params.lineStart?undefined:lastPosition(file.path), text: session.text ?? text, revision: session.revision, ext: file.extension, colors: theme.colors, ko, line: params.lineStart, end: params.lineEnd }),
 		[session, text, file.extension, theme.colors, ko, params.lineStart, params.lineEnd]);
-	if (!html) return <Text style={{ color: theme.colors.foreground, padding: 16 }}>
-		{data.status === "loading" ? t("loading") : data.status === "error" ? data.error.message : t("readerBinary")}
+	if (!html) return <Text selectable style={{ color: theme.colors.foreground, padding: 16 }}>
+		{data.status === "loading" ? t("loading") : data.status === "error" ? data.error.message+"\n"+file.path : t("readerBinary")}
 	</Text>;
-	return <HtmlFrame ref={frame} onMessage={onMessage} fill scrollEnabled html={html} csp={csp} />;
+	return <HtmlFrame ref={frame} onMessage={onMessage} fill scrollEnabled html={frameEscape(html)} csp={csp} />;
 }

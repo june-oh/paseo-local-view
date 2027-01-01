@@ -1,22 +1,45 @@
-![The same localhost link on mobile with and without Lobi](assets/hero.png)
+![Open a PC app from mobile Paseo](assets/hero.png)
 
 # Lobi for Paseo
 
-**Another deployment just to try a button on your phone?**
+You fixed a button on your computer. Does it work on your phone? Tap the `localhost` link in Paseo and try it before you deploy. When you place a test order on your phone, your development server saves it on your computer.
 
-Deploying every prototype to Vercel leaves you with test sites to clean up. **Keep the app running on your computer and tap its localhost link in mobile Paseo.** Lobi uses your existing Paseo connection to reach it.
+Lobi sends requests over your existing Paseo connection. You don't need a public URL or a separate tunnel. Keep Paseo and the development server running on your computer. You can also open local HTML files without a server.
 
-**Same phone, same links**
+![Place a test order from your phone](assets/local.gif)
 
-We tested on an Android emulator with all plugins off, then with only Lobi enabled. Stock Paseo could expand a list inside an HTML file. The localhost link opened in the phone browser and the connection failed. With Lobi, the same address reached the PC server and we could save an order.
+[Watch the 60-second tour](./Lobi.mp4) · [한국어](README.ko.md) · [Install](#install) · [Full screen](#full-screen-on-your-phone) · [Changelog](CHANGELOG.md)
 
-In the tour, a tap on the phone adds a test order. The server on the PC processes the request. A separate check on the PC confirms that the order count went from 1,284 to 1,285. No public URL or separate tunnel setup was needed.
+## Share a wide table in one image
 
-![Mobile → PC](assets/orders.png)
+Tap **Copy image** above a Markdown table in chat and paste it into a message. The image includes the columns off screen and keeps your theme colors. To edit the cells in a spreadsheet, choose **Copy table** instead. Use this option if the table is too large for one image.
 
-[Watch the 60-second tour](https://cdn.jsdelivr.net/gh/june-oh/paseo-local-view@v0.3.0/Lobi.mp4) · [한국어](README.ko.md) · [Install](#install) · [Full screen](#full-screen-on-your-phone) · [Changelog](CHANGELOG.md)
+![Copy every column of a wide table](assets/table.png)
+
+## Browse a reply in place
+
+Consecutive screenshots share one row. Tap a photo at either edge to move one step, or tap the center photo to open it. Open a code block full screen to turn line wrapping on or off. Wide Markdown tables scroll horizontally within the reply.
+
+To stack photos vertically, turn off **Group photos in a gallery** in Lobi settings. Each device remembers its own choice. If another plugin renders the reply, photos may appear separately.
+
+![Chat gallery](assets/gallery.png)
+
+## Use a trackpad and keyboard on iPad
+
+- Swipe sideways with two fingers to browse photos. Zoom in to pan within a photo. The left and right arrow keys also move between photos.
+- Swipe across a video to preview a timestamp. Lift your fingers to seek. A playing video resumes and a paused video stays paused.
+- Swipe up to expand a video. Pull down far enough to dismiss a photo or video. Press Esc to leave full screen or close the viewer.
+
+<details>
+<summary>Trackpad preview</summary>
+
+![Swipe on the trackpad](assets/trackpad.png)
+
+</details>
 
 ## Install
+
+Search for **Lobi** in the Paseo plugin registry. To install directly from GitHub, use the command below.
 
 Run this on the computer that hosts Paseo (0.21.5 or later).
 
@@ -32,29 +55,51 @@ Tap a file link in chat or select a file from the Files panel. Choose Lobi when 
 
 Stray invisible characters at the ends of a path can break a mobile chat or Markdown link. If the original path is missing, Lobi checks the corrected path in the same workspace. When the file exists, you can open it without asking for a new link.
 
+<details>
+<summary>Link recovery preview</summary>
+
 ![Lobi](assets/links-fixed.png)
+
+</details>
 
 ## Documents and data
 
 Preview Word (.docx), PowerPoint (.pptx) and Excel (.xlsx). Fonts and layout can differ from the original. Scroll through Excel, CSV and TSV rows. Read JSON as written or switch to a tree. Search code and logs.
 
+<details>
+<summary>Excel preview</summary>
+
 ![Excel](assets/office.png)
+
+</details>
 
 **Markdown**
 
 Tick a task in the preview to change the original file on your computer immediately. If another editor changed the file, reopen it before trying again.
 
+<details>
+<summary>Markdown preview</summary>
+
 ![Markdown](assets/tasks.png)
+
+</details>
 
 **Photos and archives**
 
-Zoom in, swipe between photos and pull down to close. Your computer converts HEIC, HEIF and TIFF previews. Browse ZIP folders and preview supported pictures and text without extracting the archive. Install Pillow for TIFF and add pillow-heif for HEIC on the host. ZIP previews support up to 5,000 entries, 2 MiB per text file and 24 MiB per picture. Audio formats include MP3, M4A, WAV and FLAC.
+Zoom in, swipe between photos and pull down to close. For HEIC and HEIF previews, we recommend installing the Python packages `Pillow` and `pillow-heif` on the computer running Paseo. For TIFF, `Pillow` alone is enough.
+
+Browse ZIP folders and preview supported pictures and text without extracting the archive. ZIP previews support up to 5,000 entries, 2 MiB per text file and 24 MiB per picture. Audio formats include MP3, M4A, WAV and FLAC.
 
 ## Tap a link in chat
 
 Leave the development server running on the computer. Tap its localhost link in chat.
 
+<details>
+<summary>localhost preview</summary>
+
 ![Tap the localhost link in Paseo to open the app on your computer](assets/localhost.png)
+
+</details>
 
 ### How does it reach my PC?
 
@@ -64,17 +109,22 @@ Tap an HTML, PDF or video link and choose Lobi if asked. If you have only a path
 
 ## Full screen on your phone
 
-Tap **Full screen** next to the address. Tap **×** in the upper right to return, or use Android Back. The page stays inside Paseo. No tunnel or VPN is required.
+Tap **Full screen** in Lobi. A presentation button that requests full screen for the HTML document also opens Lobi’s full-screen view. Use the minimize button at the top right to return.
 
 Switching views runs the page scripts again. Lobi tries to restore your scroll position and ordinary form fields. Passwords, file selections and JavaScript state do not carry over. If the page reports an error, tap the warning icon in the toolbar.
-
-![The HTML report in full screen](assets/full-screen.png)
 
 ## Read a PDF
 
 Install Poppler’s `pdfinfo` and `pdftoppm` on the computer. Lobi renders pages near the screen. Add `pdftotext` to find pages by their embedded text. The viewer does not support OCR, text selection or password-protected PDFs.
 
 If the viewer picker stalls on a large PDF, open a small PDF first. Choose **Lobi**, check **Don't ask me again** and tap **Use**. Then reopen the large PDF.
+
+<details>
+<summary>PDF preview</summary>
+
+![PDF pages](assets/pdf.png)
+
+</details>
 
 ## Play a video from your computer
 
@@ -86,26 +136,26 @@ FFmpeg splits the video into small fragments on your computer. On devices with M
 
 Devices without Media Source support download the prepared MP4 before playing it. This fallback accepts up to 128 MiB. Playback starts muted where autoplay is allowed. The Paseo daemon logs playback timing and transfer statistics locally without file names.
 
-Stock Paseo offered a download for our sample MP4. Lobi played the same file. On supported devices it buffers ahead to reduce pauses when streaming large videos.
+On our Android emulator, Paseo offered a download for the sample MP4. Lobi played the same file.
 
 ![Streaming a large video from a PC](assets/media.png)
 
 ## Access and limits
 
-Version 0.3.0 removes the external browser copy. You no longer need cloudflared.
+Lobi opens pages inside Paseo. It does not require cloudflared.
 
 - Open only trusted pages. Scripts run on your phone and can request resources from your computer. Lobi blocks the Paseo daemon port and checks CORS for requests across ports.
 - For HTML pages, file access is limited to supported web files in the page folder and, when available, the chat workspace. Lobi blocks hidden paths within those folders. Keep secrets out of web assets.
 - Each web asset or localhost response can be up to 24 MiB. Do not rely on stored data persisting after you close the viewer.
 - Web workers, service workers and iframes pointing to localhost are unsupported.
 
-Full screen was checked on iPhone and the Android emulator. The comparison uses sample data on the same Android emulator.
+Full screen was checked on iPhone and the Android emulator. The Android playback test used sample data.
 
 ## Credits
 
 Rebuild the bundled viewers with `npm ci`, `npm run build:office`, `npm run build:reader` and `npm run build:zip`. Third-party notices ship in [office.txt](licenses/office.txt), [reader.txt](licenses/reader.txt) and [zip.txt](licenses/zip.txt).
 
-The Paseo mark identifies the host app. The tour uses sample data, Android emulator captures, and an original instrumental track made with Sound.
+The Paseo mark identifies the host app. The tour illustrates these actions with sample data.
 
 | Work | Author and license | What this plugin uses |
 | --- | --- | --- |

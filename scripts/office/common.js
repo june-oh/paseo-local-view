@@ -139,7 +139,13 @@ export function pages(nodes, onScale) {
 	}
 	document.body.append(bar);
 	fit();
-	addEventListener("resize",fit);
+	addEventListener("resize",()=>{
+  // Measure before fitting the pages to the new split-view width.
+  const at=root.scrollTop/Math.max(1,root.scrollHeight);
+  const left=root.scrollLeft/Math.max(1,root.scrollWidth);
+  fit();
+  root.scrollTo(left*root.scrollWidth,at*root.scrollHeight);
+ });
 	state(()=>({zoom,x:root.scrollLeft,y:root.scrollTop/Math.max(1,root.scrollHeight)}),s=>{
 		zoom=s.zoom||1;fit();root.scrollTo(s.x,s.y*root.scrollHeight);
 	});

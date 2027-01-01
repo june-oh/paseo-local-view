@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dragIntent, shouldDismiss } from "../client/media-drag.ts";
+import { expandRelease, dragIntent, shouldDismiss, mediaRelease } from "../client/media-drag.ts";
 
 for (const [w, h] of [[390, 844], [844, 390]]) {
 	test(`video ${w}x${h}: controls, horizontal seeks and small movements stay with the player`, () => {
@@ -23,3 +23,28 @@ for (const [w, h] of [[390, 844], [844, 390]]) {
 		assert.equal(shouldDismiss(h * .3, -.5, h), false);
 	});
 }
+
+test("only full video takes two downward gestures; a reversal cancels",()=>{
+ assert.equal(mediaRelease(225,0,844,true),"shrink");
+ assert.equal(mediaRelease(225,0,844,false),"close");
+ assert.equal(mediaRelease(60,1,844,true),"shrink");
+ assert.equal(mediaRelease(60,0,844,true),"return");
+ assert.equal(mediaRelease(225,-.4,844,false),"return");
+ assert.equal(mediaRelease(20,3,844,false),"return");
+});
+
+test("vertical expansion is confined to normal video and horizontal seeks avoid controls",()=>{
+ const gesture=(dx,dy,view="normal",x=180,y=380)=>dragIntent(x,y,dx,dy,390,844,false,view);
+ assert.equal(gesture(4,-42),"expand");
+ assert.equal(gesture(4,-42,"full"),"ignore");
+ assert.equal(gesture(-80,5),"seek");
+ assert.equal(gesture(80,-10,"full"),"seek");
+ assert.equal(gesture(24,-23),"ignore");
+ assert.equal(gesture(80,0,"normal",8),"ignore");
+ assert.equal(gesture(80,0,"full",170,780),"ignore");
+ assert.equal(gesture(10,50),"pull");
+ assert.ok(expandRelease(-95,0,844));
+ assert.ok(expandRelease(-41,-.9,844));
+ assert.ok(!expandRelease(-41,0,844));
+ assert.ok(!expandRelease(-110,.8,844));
+});

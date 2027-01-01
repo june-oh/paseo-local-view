@@ -203,6 +203,31 @@ class Source extends Channel {
 ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (k, i) { Socket[k] = Socket.prototype[k] = i; });
 ["CONNECTING", "OPEN", "CLOSED"].forEach(function (k, i) { Source[k] = Source.prototype[k] = i; });
 W.WebSocket = Socket; W.EventSource = Source;
+// The sandbox cannot present a document fullscreen. Let Lobi own the modal
+// and keep its exit control accessible. Leave element/video playback alone.
+var pageFull = false;
+function installPageFullscreen() {
+	var root = D.documentElement, nativeExit = D.exitFullscreen && D.exitFullscreen.bind(D);
+	var getNative = Object.getOwnPropertyDescriptor(Document.prototype, "fullscreenElement")?.get;
+	function nativeElement() { return getNative && getNative.call(D); }
+	function change(full) {
+		if (pageFull === full) return Promise.resolve();
+		if (full && !(W.navigator.userActivation?.isActive || (W.event?.isTrusted && /^(click|keydown|touchend|pointerup)$/.test(W.event.type))))
+			return Promise.reject(new DOMException("User interaction required", "NotAllowedError"));
+		post({ op: "pageFullscreen", data: full });
+		return Promise.resolve();
+	}
+	Object.defineProperties(D, {
+		fullscreenElement: { configurable: true, get: function () { return nativeElement() || (pageFull ? root : null); } },
+		fullscreenEnabled: { configurable: true, value: true },
+		exitFullscreen: { configurable: true, value: function () {
+			return nativeElement() && nativeExit ? nativeExit() : change(false);
+		} }
+	});
+	Object.defineProperty(root, "requestFullscreen", { configurable: true, value: function () { return change(true); } });
+}
+if (typeof HTML_PAGE !== "undefined") installPageFullscreen();
+
 // A native modal owns a separate WebView. Keep ordinary form edits and scroll
 // coordinates in memory on this device. Skip sensitive fields and file pickers.
 function viewFields() {
@@ -228,7 +253,15 @@ function restoreView(state) {
 		if (!f || f.id !== el.id || f.name !== el.name || f.type !== el.type) return;
 		if (/^(checkbox|radio)$/.test(el.type)) el.checked = f.checked;
 		else if (f.selected) Array.from(el.options).forEach(function (o) { o.selected = f.selected.includes(o.index); });
-		else el.value = f.value;
+		else {
+			var changed = el.value !== f.value;
+			el.value = f.value;
+			// A slide selector drives the visible panel. Never replay ordinary form changes.
+			if (changed && el.type === "select-one" && el.id === "choose" && !el.form
+				&& el.closest("nav") && D.getElementById("count") && D.getElementById("fs")
+				&& el.selectedIndex >= 0 && el.options.length === D.querySelectorAll("main .s").length)
+				el.dispatchEvent(new Event("change"));
+		}
 	});
 	W.requestAnimationFrame(function () { W.scrollTo(state.x, state.y); });
 }
@@ -237,6 +270,13 @@ W.addEventListener("message", function (e) {
 	var m = e.data;
 	if (!m || m.localView !== 1) return;
 	e.stopImmediatePropagation();
+	if (m.op === "pageLayout" && typeof m.data === "boolean") {
+		if (pageFull !== m.data) {
+			pageFull = m.data;
+			D.dispatchEvent(new Event("fullscreenchange", { bubbles: true }));
+		}
+		return;
+	}
 	if (m.op === "captureView") return captureView();
 	if (m.op === "pdfPosition") return W.dispatchEvent(new CustomEvent("lobi-pdf-position",{detail:m.data}));
 	if (m.op === "restoreView") return restoreView(m.data);
@@ -450,7 +490,14 @@ function start(spec, from) {
 }
 W.__localView = {
 	findPages: function (query) { return call("pdfFind", query); },
-	later: function (code) { whenParsed(function () { (0, eval)(code); }); },
+	// Separate eval calls discard top-level const/let/class declarations.
+	// Run classic deferred files in order in the document's shared global scope.
+	later: function (code) { whenParsed(function () {
+		var script = D.createElement("script");
+		script.textContent = code;
+		(D.head || D.documentElement).appendChild(script);
+		script.remove();
+	}); },
 	module: function (o) {
 		var url = o.src ? resolve(o.src, BASE).href : BASE.split("#")[0] + (BASE.indexOf("?") < 0 ? "?" : "&") + "__localView=" + ++count;
 		if (!o.src) inline.set(url, o.code);

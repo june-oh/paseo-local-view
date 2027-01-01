@@ -1,29 +1,33 @@
-**Another deployment just to try a button on your phone?**
+You fixed a button on your computer. Does it work on your phone? Tap the `localhost` link in Paseo and try it before you deploy. When you place a test order on your phone, your development server saves it on your computer.
 
-Deploying every prototype to Vercel leaves you with test sites to clean up. **Keep the app running on your computer and tap its localhost link in mobile Paseo.** Lobi uses your existing Paseo connection to reach it.
+Lobi sends requests over your existing Paseo connection. You don't need a public URL or a separate tunnel. Keep Paseo and the development server running on your computer. You can also open local HTML files without a server.
 
-**Same phone, same links**
+**Stream large videos from your computer**
 
-We tested on an Android emulator with all plugins off, then with only Lobi enabled. Stock Paseo could expand a list inside an HTML file. The localhost link opened in the phone browser and the connection failed. With Lobi, the same address reached the PC server and we could save an order.
+Lobi can play videos that Paseo would otherwise offer as downloads. On supported devices, playback starts while Lobi buffers the next part. Swipe sideways to preview a timestamp and lift your finger to seek. On an iPad trackpad, use two fingers.
 
-In the tour, a tap on the phone adds a test order. The server on the PC processes the request. A separate check on the PC confirms that the order count went from 1,284 to 1,285. No public URL or separate tunnel setup was needed.
+Install FFmpeg and ffprobe on your computer. A slow connection can interrupt playback. Devices without Media Source support download the prepared MP4 before playback, up to 128 MiB.
 
-**“File not found” again?**
+**Share a wide table in one image**
 
-Stray invisible characters at the ends of a path can break a mobile chat or Markdown link. If the original path is missing, Lobi checks the corrected path in the same workspace. When the file exists, you can open it without asking for a new link.
+Tap **Copy image** above a Markdown table in chat and paste it into a message. The image includes the columns off screen and keeps your theme colors. To edit the cells in a spreadsheet, choose **Copy table** instead. Use this option if the table is too large for one image.
 
-**Back to your desk for one checkbox?**
+**Browse photos in chat**
 
-Tick a Markdown task on your phone. The change goes straight to the original file on your computer. If another editor changed the file, reopen it first.
+Consecutive screenshots share one row. Tap the edge of the next photo or swipe across the gallery. Tap the center photo to open it. On iPad, swipe with two fingers on the trackpad or use the arrow keys to browse. When you zoom in, a swipe pans the photo.
 
-**Too large to preview?**
+To stack photos vertically, turn off **Group photos in a gallery** in Lobi settings. Each device remembers its own choice. If another plugin renders the reply, photos may appear separately.
 
-Stock Paseo offered a download for our sample MP4. Lobi played the same file. On supported devices it buffers ahead to reduce pauses when streaming large videos. Install FFmpeg and ffprobe on your computer. Devices without Media Source support download the prepared MP4 first, up to 128 MiB.
+**Read long replies and documents**
 
-**Tap a document or photo to open it**
+Open a code block full screen and wrap long lines. Wide Markdown tables scroll sideways within the reply. Checking a task in a Markdown file updates the original on your computer.
 
-Choose Lobi when asked. If the viewer picker stalls on a large PDF, set Lobi as the default with a small PDF first. Install Poppler on your computer for PDFs.
+For PDFs, your computer renders the pages near your reading position. Install Poppler on the computer. If the viewer picker stalls on a large PDF, open a small PDF first and set Lobi as the default.
 
-Preview Word (.docx), PowerPoint (.pptx) and Excel (.xlsx). Fonts and layout can differ from the original. Scroll through Excel, CSV and TSV rows. Read JSON as written or switch to a tree. Search code and logs.
+Preview Word, PowerPoint and Excel files. Fonts and layout may differ from the original. Scroll through CSV and TSV rows, switch between JSON source and tree views, or preview pictures and text inside a ZIP without extracting it. Lobi also plays audio.
 
-Zoom in, swipe between photos and pull down to close. Your computer converts HEIC, HEIF and TIFF previews. Browse ZIP folders and preview supported pictures and text without extracting the archive. You can also play audio files.
+For HEIC and HEIF previews, we recommend the Python packages `Pillow` and `pillow-heif` on your computer. TIFF only needs `Pillow`.
+
+**Before opening a link**
+
+Allow Lobi on each device and choose it when Paseo asks for a viewer. If a file path has stray invisible characters at either end and the original path fails, Lobi checks the corrected path in the same workspace. Only open pages you trust. HTML scripts can send requests to your computer.

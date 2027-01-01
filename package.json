@@ -1,13 +1,13 @@
 {
   "name": "paseo-local-view",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "files": [
     "paseo-plugin.json",
     "Lobi.mp4",
+    "Lobi.ko.mp4",
     "CHANGELOG.md",
     "OVERVIEW.md",
-    "OVERVIEW.*.md",
     "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
@@ -23,7 +23,9 @@
     "test": "node --experimental-strip-types --test scripts/*.test.mjs",
     "build:zip": "node scripts/build-zip.mjs",
     "build:office": "node scripts/build-office.mjs",
-    "build:reader": "node scripts/build-reader.mjs"
+    "build:reader": "node scripts/build-reader.mjs",
+    "check": "npm run typecheck && npm test",
+    "check:ux": "python scripts/ux-check.py"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.21.5",

@@ -13,3 +13,10 @@ test("paths lose their file scheme and escapes", () => {
 	assert.equal(cleanPath("https://x.com/a.html"), null);
 	for (const other of ["\\\\pc\\share\\a.html", "//pc/share/a.html", "file://///pc/a.html", "%5C%5Cpc%5Ca.html"]) assert.equal(cleanPath(other), null, other);
 });
+
+test("absolute Windows file links are local, other schemes remain excluded",()=>{
+ assert.equal(cleanPath("F:/general/_workspace/android/lobi-work/02-Noon.png"),"F:/general/_workspace/android/lobi-work/02-Noon.png");
+ assert.equal(cleanPath("C:\\dir\\image.png"),"C:\\dir\\image.png");
+ assert.equal(cleanPath("x:relative.png"),null);
+ assert.equal(cleanPath("https://example.org/image.png"),null);
+});

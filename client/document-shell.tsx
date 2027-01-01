@@ -1,9 +1,11 @@
+import {useViewerEscape} from "./viewer-escape";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { useRpc, useTranslation, useWorkspaceLayout, type PluginFile, type PluginFilePanelProps } from "@getpaseo/plugin/client";
 import { copyText, Icon } from "@getpaseo/plugin/client/ui";
 import { documentInfo } from "../shared/rpc";
 
+import { PullTitle } from "./pull-title";
 import { messages } from "./i18n";
 import { shouldDismiss } from "./media-drag";
 
@@ -47,6 +49,7 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 		}).panHandlers;
 	},[mobile,tabs,tab.id,drop,dismiss]);
 	const close=()=>{ticket.current++;setVisible(false);};
+	useViewerEscape(()=>{close();return true;},visible);
 	async function show(){
 		const id=++ticket.current;
 		setNote("");setInfo(undefined);setVisible(true);
@@ -77,13 +80,18 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 		finally{if(mounted.current)setBusy(false);}
 	}
 	const label=ko?"파일 정보 및 이동":"File information and navigation";
-	const title=<View style={{flex:1,minWidth:0}} {...pan}>
+	const closeTitle=()=>{
+		const state=tabs.get();
+		if(visible||state.focusedTabId!==tab.id||!state.tabs.some(t=>t.id===tab.id&&!t.modified))return;
+		if(dismiss)dismiss();else tabs.close(tab.id);
+	};
+	const title=<PullTitle close={closeTitle}><View {...pan}>
 		<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={()=>void show()}
 			style={{height:44,alignItems:"center",paddingHorizontal:8,flexDirection:"row",gap:6}}>
 			<Icon name="Info" size={16} color={colors.foregroundMuted}/>
 			<Text numberOfLines={1} ellipsizeMode="middle" style={{flexShrink:1,fontSize:13,color:colors.foreground}}>{leaf(path)}</Text>
 		</Pressable>
-	</View>;
+	</View></PullTitle>;
 	function action(icon:string,text:string,press:()=>void){
 		return <Pressable accessibilityRole="button" onPress={press} disabled={busy}
 			style={({pressed})=>({flexDirection:"row",gap:12,alignItems:"center",paddingHorizontal:12,minHeight:48,borderRadius:10,backgroundColor:pressed?colors.surface2:colors.surface1})}>
@@ -94,7 +102,7 @@ export function DocumentShell({theme,workspaceId,tab,layout,path,agentId,file,di
 	}
 	return <Animated.View style={{flex:1,minHeight:0,transform:[{translateY:drop}]}}>
 		{children(title)}
-		{visible&&<Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={["portrait","landscape"]}>
+		{visible&&<Modal visible transparent animationType="fade" onRequestClose={close} supportedOrientations={["portrait","portrait-upside-down","landscape-left","landscape-right"]}>
 			<View style={{flex:1,backgroundColor:"#0007",alignItems:"center",justifyContent:"center",padding:18}}>
 				<Pressable accessibilityLabel={ko?"닫기":"Close"} onPress={close} style={{position:"absolute",inset:0}}/>
 				<View style={{width:"100%",maxWidth:460,maxHeight:"88%",backgroundColor:colors.surface0,borderRadius:20}}>

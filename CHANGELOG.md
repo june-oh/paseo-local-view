@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+### 한국어
+
+- 채팅 갤러리를 기기별로 끌 수 있습니다. PC에서 세로 사진 양옆의 빈칸을 누르면 앞뒤 사진으로 이동합니다. 넓은 표는 화면 밖의 열까지 이미지로 복사할 수 있습니다.
+- 채팅에 연달아 올라온 사진을 가로 갤러리로 묶었습니다. 양옆 사진을 눌러 넘길 수 있습니다. 전환 후에도 가운데 사진이 흐리거나 세로로 늘어나던 문제를 고쳤습니다.
+- 선택한 사진이 작으면 갤러리를 열 때 원본도 함께 보냅니다. 큰 사진은 필요할 때 불러옵니다. 전송 중 응답이 누락되면 해당 구간을 다시 요청합니다.
+- iPad에서 트랙패드로 사진을 넘기고 동영상 재생 위치를 바꿀 수 있습니다. 사진 뷰어에 방향키를, 뷰어에 Esc 키를 연결했습니다. 글을 입력할 때는 채팅 갤러리가 방향키를 가로채지 않습니다.
+- 영상을 탐색한 뒤 재생이 멈추면 다시 재생을 시도합니다. 아래로 끌다가 닫기를 취소하면 영상이 제자리로 돌아오도록 수정했습니다.
+- 채팅의 코드와 텍스트 블록을 전체 화면으로 열 수 있습니다. 코드 줄바꿈을 선택할 수 있고, 넓은 Markdown 표는 표 안에서만 가로로 스크롤됩니다.
+- HTML 발표 자료에서 문서 전체 화면을 요청할 때 스크립트 오류가 나던 문제를 고쳤습니다. 일부 발표 자료는 화면을 전환해도 보던 장을 유지합니다.
+
+### English
+
+- Turn the chat gallery off per device. Click the space beside a portrait on desktop to move between photos. Copy a wide table as an image, including columns outside the screen.
+- Browse consecutive chat images in a horizontal gallery. Tap either edge to move one image. Fixed photos staying dim or stretching after a swipe.
+- Send small selected photos with the gallery, load large originals on demand and retry missing image chunks.
+- Swipe on an iPad trackpad to browse photos and seek in videos. Use arrow keys in the photo viewer and Esc to exit. The chat gallery leaves arrow keys alone while you type.
+- Retry playback if a playing video stalls after seeking. Return the video to its original position when you cancel a downward swipe.
+- Open code and plain text blocks full screen, toggle code wrapping and scroll wide Markdown tables within the reply.
+- Route HTML document fullscreen requests through Lobi to prevent script errors in presentations. Some slide decks also retain the current slide when switching views.
+
 ## 0.3.0
 
 - Recover mobile chat file links with stray invisible characters at path boundaries, including links in replies with interactive cards. Repair missing paths in Markdown and open localhost in front of the mobile Markdown viewer.

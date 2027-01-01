@@ -15,9 +15,24 @@ test("Paseo server loads without an npm install, including type dependencies",as
   assert.doesNotMatch(src,/(?:from\s+|import\()["'](?:yauzl|fflate)["']/);
  }
 });
-test("release gallery and notices ship with the source",()=>{
+test("release gallery and notices ship with the source",async()=>{
  const meta=JSON.parse(readFileSync("paseo-plugin.json"));
  const pkg=JSON.parse(readFileSync("package.json"));
- assert.ok(meta.media[0].endsWith("@v"+pkg.version+"/Lobi.mp4"));
- for(const f of [meta.icon,...meta.media.slice(1),"Lobi.mp4","licenses/zip.txt","licenses/reader.txt","licenses/office.txt"])assert.ok(existsSync(f),f);
+ assert.ok(readFileSync("CHANGELOG.md","utf8").split("\n").some(line=>line.trim()==="## "+pkg.version));
+ assert.equal(meta.translations,undefined);
+ assert.deepEqual((await readdir(".")).filter(name=>/^OVERVIEW\..+\.md$/.test(name)),[]);
+ assert.ok(readFileSync("OVERVIEW.md","utf8").trim());
+ assert.ok(readFileSync("docs/ko/overview.md","utf8").trim());
+ for(const locale of ["",".ko"]){
+  const media=["hero","local","media","table"].map(name=>"assets/"+name+locale+(name==="local"?".gif":".png"));
+  if(!locale)assert.deepEqual(meta.media,media);
+  const film="Lobi"+locale+".mp4";
+  const readme=readFileSync("README"+locale+".md","utf8");
+  for(const f of [...media,film]){
+   assert.ok(existsSync(f),f);
+   assert.ok(readme.includes("("+f+")")||readme.includes("(./"+f+")"),f);
+  }
+  assert.ok(pkg.files.includes(film));
+ }
+ for(const f of [meta.icon,"licenses/zip.txt","licenses/reader.txt","licenses/office.txt"])assert.ok(existsSync(f),f);
 });

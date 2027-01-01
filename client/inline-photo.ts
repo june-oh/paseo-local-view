@@ -27,8 +27,8 @@ export function repairFileLinks(text: string) {
 
 export type PhotoPart = { markdown: string; path?: string; label?: string };
 
-// Only standalone local pictures. Keep other renderers' blocks and code examples intact.
-export function photoParts(text: string): PhotoPart[] | undefined {
+// Standalone pictures, with remote Markdown opt-in for the gallery. Keep other renderers' blocks and code examples intact.
+export function photoParts(text: string, includeWeb = false): PhotoPart[] | undefined {
 	if (!text.includes("![") || /^(?: {0,3})(?:\x60{3,}|~{3,})(?:ui|app|browser-prompt)\b/im.test(text)) return;
 	const parts: PhotoPart[] = [];
 	let start = 0, index = 0, fence = "";
@@ -42,10 +42,22 @@ export function photoParts(text: string): PhotoPart[] | undefined {
 		}
 		const marker = /^ {0,3}(\x60{3,}|~{3,})/.exec(line);
 		if (marker) { fence = marker[1]; continue; }
+		const adjacent=includeWeb && line.startsWith("![") ? line.split(/(?<=\))[ \t]*(?=!\[)/) : [line];
+		if(adjacent.length>1){
+			const batch=adjacent.map(fragment=>photoParts(fragment,true));
+			if(batch.every(group=>group?.length===1&&group[0].path)){
+				const before=text.slice(start,offset);
+				if(before.trim())parts.push({markdown:before});
+				for(const group of batch)parts.push(group![0]);
+				start=index;
+			}
+			continue;
+		}
 		const image = /^!\[([^\]\n]*)\]\((?:<([^<>]+)>|([^\s]+))\)$/.exec(line);
 		if (!image) continue;
 		const path = image[2] ?? image[3];
-		if (!IMAGE.test(path) || !cleanPath(path) || /[?#\x00-\x1f]/.test(path) || (!image[2] && /[()]/.test(path))) continue;
+		const web = includeWeb && /^https?:\/\/[^\s<>]+$/i.test(path);
+		if (!web && (!IMAGE.test(path) || !cleanPath(path) || /[?#\x00-\x1f]/.test(path) || (!image[2] && /[()]/.test(path)))) continue;
 		const before = text.slice(start,offset);
 		if (before.trim()) parts.push({markdown:before});
 		parts.push({markdown:line,path,label:image[1] || path.split(/[\\/]/).pop()});

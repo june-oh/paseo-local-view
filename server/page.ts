@@ -37,7 +37,8 @@ export async function buildPage(session: Session, answer: Answer) {
 	const type = (answer.headers["content-type"] ?? mimeOf(new URL(url).pathname)).split(";")[0].trim().toLowerCase();
 	const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || new URL(url).host);
 	// Two quick taps on a button are two taps, not a zoom. Two fingers still zoom, and the page's own styles come later.
-	const head = (extra = "") => `<script>${shutScript(bridge(url, extra))}</script><style>html{touch-action:manipulation}</style>`;
+	const viewport = '<meta name="viewport" content="width=device-width,initial-scale=1">';
+	const head = (extra = "", responsive = false) => `${responsive ? "" : viewport}<script>${shutScript(bridge(url, extra))}</script><style>html{touch-action:manipulation}</style>`;
 	const none = { resourceDomains: [], connectDomains: [] };
 	if (type.startsWith("image/"))
 		return { title: name, csp: none, html: `<html><head>${head()}<style>html,body{margin:0;min-height:100%}body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:repeating-conic-gradient(#e9e9ec 0 25%,#fff 0 50%) 0 0/20px 20px}img{max-width:100%;height:auto}</style></head><body><img alt="${escape(name)}" src="data:${type};base64,${answer.body.toString("base64")}"></body></html>` };
@@ -50,6 +51,14 @@ export async function buildPage(session: Session, answer: Answer) {
 	const charset = /charset=["']?([\w-]+)/i.exec(answer.headers["content-type"] ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(answer.body.subarray(0, 2048).toString("latin1"))?.[1] ?? "utf-8";
 	let html: string;
 	try { html = new TextDecoder(charset).decode(answer.body); } catch { html = answer.body.toString("utf8"); }
+	// Keep script bodies opaque to document-level rewrites. JS strings may
+	// contain full HTML templates, including head/base tags and inline styles.
+	const scripts: string[] = [];
+	const marker = "lobi-script-" + randomUUID() + "-";
+	const protect = (source: string) => source.replace(/<!--[\s\S]*?-->|<script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/script\s*>/gi,
+		tag => "<!--" + marker + (scripts.push(tag) - 1) + "-->");
+	const restore = (source: string) => source.replace(new RegExp("<!--" + marker + "(\\d+)-->", "g"), (_, n) => scripts[Number(n)]);
+	html = protect(html);
 	html = html.replace(/^\s*<!doctype[^>]*>/i, "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "");
 	const title = unescape(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1].replace(/\s+/g, " ").trim() ?? "") || name;
 	const base = new URL(attribute(/<base\b([^>]*)>/i.exec(html)?.[1] ?? "", "href") ?? "", url).href;
@@ -90,7 +99,9 @@ export async function buildPage(session: Session, answer: Answer) {
 		});
 	};
 
-	outside(html);
+	outside(restore(html));
+	html = restore(html);
+	scripts.length = 0;
 	const maps: string[] = [];
 	// Scripts and styles go in one pass, so text inside one is never taken for the other.
 	html = await swap(html, /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>|<style\b([^>]*)>([\s\S]*?)<\/style\s*>|<link\b([^>]*)>/gi, async m => {
@@ -115,12 +126,12 @@ export async function buildPage(session: Session, answer: Answer) {
 		if (/(?:^|\s)defer(?:\s|=|$)/i.test(m[1])) return `<script>__localView.later(${literal(code)})</script>`;
 		return `<script${without(m[1], "src", "integrity", "crossorigin", "async")}>${shutScript(code)}</script>`;
 	});
-	html = await swap(html, /(\sstyle\s*=\s*)("[^"]*url\([^"]*"|'[^']*url\([^']*')/gi, async m => m[1] + '"' + escape(await css(unescape(m[2].slice(1, -1)), base)) + '"');
-	let start = head(`var BASE=${literal(base)},MAPS=${literal(maps)};`);
-	if (/__localView\.(?:module|load)\(/.test(html)) start += `<script>${shutScript(SHIMS)}</script>`;
+	html = await swap(protect(html), /(\sstyle\s*=\s*)("[^"]*url\([^"]*"|'[^']*url\([^']*')/gi, async m => m[1] + '"' + escape(await css(unescape(m[2].slice(1, -1)), base)) + '"');
+	let start = head(`var BASE=${literal(base)},MAPS=${literal(maps)},HTML_PAGE=true;`, /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html));
+	if (scripts.some(tag => /__localView\.(?:module|load)\(/.test(tag))) start += `<script>${shutScript(SHIMS)}</script>`;
 	html = /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, tag => tag + start) : start + html;
 	const list = [...origins];
-	return { title, html, csp: { resourceDomains: list, connectDomains: list } };
+	return { title, html: restore(html), csp: { resourceDomains: list, connectDomains: list } };
 }
 
 /** A page cannot replace `window.location` or `import()`, and in the frame neither knows the page's address. */

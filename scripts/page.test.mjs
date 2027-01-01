@@ -149,3 +149,76 @@ test("reserve separate spaces for PDF covers, spreads and rotated pages",async()
 	assert.deepEqual([...ratios.values()],["600 / 600","1200 / 600","800 / 600"]);
 	assert.equal(pageRatios("Page size:  600 x 800 pts").get(1),"600 / 800");
 });
+
+test("supply a split-view viewport only for HTML without one",async()=>{
+ for(const meta of ['', '<meta content="width=900" name="viewport">']){
+  const {html}=await buildPage(session(),{url:"http://localhost:3000/",headers:{"content-type":"text/html"},body:Buffer.from("<head>"+meta+"</head>")});
+  assert.equal(html.match(/<meta [^>]*name="viewport"/gi)?.length,1);
+  assert.ok(html.includes(meta||"width=device-width"));
+ }
+});
+
+test("page rewrites leave script templates and JSON alone", async () => {
+	const template = "<head><base href='/wrong/'></head><span style='background:url(icon.svg)'>OK</span>";
+	const code = 'const tile = "' + template + '";';
+	const page = await buildPage(session(), { url: "http://localhost:1/test", status: 200, headers: { "content-type": "text/html" },
+		body: Buffer.from('<script>' + code + '</script><script type="application/json">' + JSON.stringify(template) + '</script>') });
+	assert.ok(page.html.includes('<script>' + code + '</script>'));
+	assert.ok(page.html.includes('<script type="application/json">' + JSON.stringify(template) + '</script>'));
+	assert.ok(page.html.includes('var BASE="http://localhost:1/test"'));
+	assert.doesNotMatch(page.html, /<!--lobi-script-/);
+});
+
+test("deferred classic files share global lexical bindings and continue after an error", () => {
+	const text = bridge("http://localhost:1/", "");
+	const later = /later: (function \(code\)[\s\S]*?\n\t\}\); \}),/.exec(text)[1];
+	const context = vm.createContext({});
+	const pending = [], errors = [];
+	const D = { createElement: () => ({ remove() {} }), head: { appendChild(script) {
+		try { vm.runInContext(script.textContent, context); } catch (error) { errors.push(error); }
+	} } };
+	const schedule = new Function("D", "whenParsed", "return " + later)(D, run => pending.push(run));
+	schedule("const label = 'OK';");
+	schedule("throw new Error('fixture')");
+	schedule("globalThis.result = label;");
+	assert.equal(context.result, undefined);
+	pending.forEach(run => run());
+	assert.equal(errors.length, 1);
+	assert.equal(context.result, "OK");
+});
+
+test("HTML fullscreen uses the host for the document and leaves video alone", () => {
+	const root = {}, doc = { documentElement: root }, sent = [];
+	const W = { navigator: { userActivation: { isActive: true } } };
+	const video = {};
+	let active = null, exited = false;
+	const Document = class { get fullscreenElement() { return active; } };
+	doc.exitFullscreen = () => { exited = true; };
+	const setup = part("installPageFullscreen", { D:doc, W, Document, pageFull:false, post:m=>sent.push(m) });
+	setup();
+	root.requestFullscreen();
+	assert.deepEqual(sent, [{ op:"pageFullscreen", data:true }]);
+	assert.equal(doc.fullscreenElement, null);
+	active = video;
+	assert.equal(doc.fullscreenElement, video);
+	doc.exitFullscreen();
+	assert.equal(exited, true);
+	active = null;
+	W.navigator.userActivation.isActive = false;
+	return assert.rejects(root.requestFullscreen(), { name:"NotAllowedError" });
+});
+
+test("restoring a slide synchronizes its panel without replaying unrelated form events", () => {
+	const events = [];
+	const field = { type:"select-one", id:"choose", value:"0", selectedIndex:1, options:[{},{}],
+		closest:tag=>tag==="nav", dispatchEvent:e=>events.push(e.type) };
+	const D = { getElementById:()=>true, querySelectorAll:()=>[{},{}] };
+	const restore = part("restoreView", { D, W:{ requestAnimationFrame() {} }, viewFields:()=>[field] });
+	const state = { fields:[{ id:"choose", type:"select-one", value:"1" }] };
+	restore(state);
+	restore(state);
+	field.form = {};
+	field.value = "0";
+	restore(state);
+	assert.deepEqual(events, ["change"]);
+});

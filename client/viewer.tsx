@@ -1,13 +1,16 @@
 // The frame, the message loop between the page and the host, and reload by key follow Paseo Portal,
 // client/web-viewer.tsx. https://github.com/zwpride/paseo-portal @ 968c6c3
 // Copyright 2026 zwpride, Apache License 2.0. See LICENSE and licenses/paseo-portal-NOTICE.txt.
+import {imageClipboard,writePhoto} from "./photo-clipboard";
+import {useViewerEscape,frameEscape,usePhotoCopy,usePhotoArrow} from "./viewer-escape";
 import { type PluginScreenProps, type PluginSubscriptionHandle, type PluginClientContext, useRpc } from "@getpaseo/plugin/client";
 
-import { HtmlFrame, type HtmlFrameHandle, Icon, TextInput } from "@getpaseo/plugin/client/ui";
+import { copyText, HtmlFrame, type HtmlFrameHandle, Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Linking, Modal, SafeAreaView, StatusBar, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { PullTitle } from "./pull-title";
 import { MediaSurface } from "./media-surface";
-import { AUDIO, FILE_HOST, HTML, IMAGE, VIDEO } from "../shared/links";
+import { AUDIO, FILE_HOST, HTML, IMAGE, PDF, VIDEO } from "../shared/links";
 import { lastPosition, rememberPosition } from "./positions";
 import { pdfFind, live, liveSend, more, openPage, pageFetch, videoPart, videoTiming } from "../shared/rpc";
 import { useLabels } from "./i18n";
@@ -24,10 +27,10 @@ function shown(url: string) {
 }
 
 /** The way out of a page that is a tab on a phone, where nothing else on the screen closes it. */
-export interface Exit { overlay?: boolean; shown(): boolean; go(): void }
+export interface Exit { overlay?: boolean; shown(): boolean; go(): void; copiedClose?():void }
 
 type ArchivePhoto = {path:string;version:string};
-export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, documentTitle }: PluginScreenProps & { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+export function Viewer({ theme, params, subscribe, exit, navigation, archivePhoto, chatAlbum, documentTitle }: PluginScreenProps & { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; chatAlbum?: {paths:string[];index:number}; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const [target, setTarget] = useState(params.u ?? "");
 	useEffect(() => { if (params.u) setTarget(params.u); }, [params.u]);
 	const agentId = params.a;
@@ -35,7 +38,7 @@ export function Viewer({ theme, params, subscribe, exit, navigation, archivePhot
 	const mediaExit = exit ?? (localMedia && navigation && agentId
 		? { shown: () => false, go: () => navigation.openAgent({ agentId }) }
 		: localMedia && !params.u ? { shown: () => true, go: () => setTarget("") } : undefined);
-	return target ? <PageView documentTitle={documentTitle} key={target} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
+	return target ? <PageView documentTitle={documentTitle} key={target} chatAlbum={chatAlbum} archivePhoto={archivePhoto} target={target} agentId={params.a} theme={theme} subscribe={subscribe} exit={mediaExit} /> : <Ask theme={theme} open={setTarget} />;
 }
 
 function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) {
@@ -54,7 +57,7 @@ function Ask({ theme, open }: { theme: Theme; open: (target: string) => void }) 
 	</View>;
 }
 
-function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, documentTitle }: { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
+function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatAlbum, documentTitle }: { documentTitle?: ReactNode; archivePhoto?: ArchivePhoto; chatAlbum?: {paths:string[];index:number}; target: string; agentId?: string; theme: Theme; subscribe: PluginClientContext["subscribe"]; exit?: Exit }) {
 	const t = useLabels();
 	const { colors } = theme;
 	const segment = useRpc(videoPart);
@@ -67,11 +70,15 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const pending = useRef<(() => void) | null>(null);
 	const restore = useRef<{ key: number; data: unknown } | null>(null);
 	const [shade, setShade] = useState(1);
+	const [playerOwnsGesture, setPlayerOwnsGesture] = useState(false);
+	const [mountedVideo,setMountedVideo]=useState<number>();
 	const [leaving, setLeaving] = useState(false);
 
 	const read = useRpc(openPage), rest = useRpc(more), get = useRpc(pageFetch), send = useRpc(liveSend);
 	const [page, setPage] = useState<Page | null>(null);
 	const [busy, setBusy] = useState(true);
+	const [missingPath,setMissingPath] = useState<string|null>(null);
+	const [copyLabel,setCopyLabel] = useState<"copyPath"|"copied"|"copyFailed">("copyPath");
 	const [failure, setFailure] = useState<string | null>(null);
 	const [address, setAddress] = useState(target);
 	const [errors, setErrors] = useState<string[]>([]);
@@ -81,6 +88,9 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const channels = useRef(new Map<string, PluginSubscriptionHandle>());
 	// A full-screen WebView remount can reuse recently viewed PDF pages and embedded photos.
 	const recent = useRef(new Map<string, ReturnType<typeof get>>());
+	// A continuation advances a server cursor. Replay the same response if the
+	// WebView missed a message, never consume another chunk for the same ID.
+	const photoReplies = useRef(new Map<string, {result?:object}>());
 	const turn = useRef(0);
 	const session = useRef<string | undefined>(undefined);
 	const current = useRef(target);
@@ -89,30 +99,44 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	const load = useCallback(async (to: string, step: "new" | "replace" | "back" = "replace", form?: { type: string; body: string }) => {
 		pending.current = null; restore.current = null;
 		const mine = ++turn.current, from = current.current;
-		setBusy(true); setFailure(null); setAddress(to);
+		setBusy(true); setMissingPath(null); setCopyLabel("copyPath"); setFailure(null); setAddress(to);
 		try {
-			const got = await read({ target: archivePhoto ? target : to, archivePhoto, agentId, session: session.current, form });
+			const got = await read({ target: archivePhoto ? target : to, archivePhoto, chatAlbum, agentId, session: session.current, form });
+			if ("missingPath" in got) {
+				if (mine === turn.current) { setMissingPath(got.missingPath); setFailure("missing"); }
+				return;
+			}
 			let html = got.text;
 			for (let next = got.more; next;) { const part = await rest({ more: next }); html += part.text; next = part.more; }
 			if (mine !== turn.current) return;
 			hangUp();
 			recent.current.clear();
+			photoReplies.current.clear();
+			// Overlap the first large image read with mounting the WebView.
+			if(got.photo&&got.warmPhoto){
+				const url=got.warmPhoto;
+				const job=get({session:got.session,url,from:url,method:"GET",headers:{},body:null,gzip:false});
+				recent.current.set(url,job);
+				void job.catch(()=>{if(recent.current.get(url)===job)recent.current.delete(url)});
+			}
 			session.current = got.session; current.current = got.url;
 			setErrors([]); setListing(false); setAddress(got.url);
 			if (step === "new") setTrail(old => [...old, from]);
 			if (step === "back") setTrail(old => old.slice(0, -1));
-			setPage({ office: got.office, photo: got.photo, pdf: got.pdf, video: got.video, key: mine, session: got.session, url: got.url, title: got.title, html, csp: got.csp });
+			setShade(1);
+			setPage({ office: got.office, photo: got.photo, pdf: got.pdf, video: got.video, key: mine, session: got.session, url: got.url, title: got.title, html:got.photo||got.video||got.pdf||got.office?frameEscape(html):html, csp: got.csp });
 		} catch (error) {
 			if (mine === turn.current) setFailure(error instanceof Error ? error.message : String(error));
 		} finally {
 			if (mine === turn.current) setBusy(false);
 		}
-	}, [agentId, hangUp, read, rest, archivePhoto, target]);
+	}, [agentId, hangUp, read, rest, get, archivePhoto, chatAlbum, target]);
 	useEffect(() => { void load(target); }, [target]);
 	useEffect(() => () => { turn.current++; hangUp(); }, [hangUp]);
 
 	// Native media stays mounted. Other pages still need a state handoff
 	// when moving between the sheet and a modal.
+	const htmlPage = !!page && !media && !page.video && !page.photo && !page.pdf && !page.office;
 	const resize = (next: boolean) => {
 		if (media) {
 			setFull(next);
@@ -144,11 +168,89 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 		});
 		return () => hold.remove();
 	}, [trail, exit, full]);
+	const copiedPhoto=useRef<number|undefined>(undefined);
+	// Keep the iOS modal mounted until UIKit has released its first responder.
+	const [dismissing,setDismissing]=useState(false);
+	const dismissal=useRef(false);
+	function completeDismissal(){
+		if(!dismissal.current)return;
+		dismissal.current=false;
+		if(!exit?.shown()){setDismissing(false);return}
+		if(copiedPhoto.current===turn.current)exit.copiedClose?.();
+		copiedPhoto.current=undefined;
+		exit.go();
+	}
+	useEffect(()=>{
+		if(!dismissing)return;
+		// If UIKit never acknowledges dismissal, close without claiming focus.
+		const timer=setTimeout(()=>{
+			copiedPhoto.current=undefined;
+			completeDismissal();
+		},700);
+		return ()=>clearTimeout(timer);
+	},[dismissing]);
+	function closeViewer(){
+		if(!exit?.shown()||dismissal.current)return;
+		if(media&&page?.photo&&copiedPhoto.current===turn.current&&exit.copiedClose){
+			dismissal.current=true;
+			setDismissing(true);
+			return;
+		}
+		if(media)setLeaving(true);
+		exit.go();
+	}
+	function escapeViewer(){
+		if(exit&&!exit.shown())return false;
+		if(listing)setListing(false);
+		else if(full&&!media)resize(false);
+		else if(exit)closeViewer();
+		else return false;
+		return true;
+	}
+	useViewerEscape(escapeViewer,!dismissing&&!leaving&&(!!exit||full||listing));
+	const photoReady=!!page?.photo&&!dismissing&&!leaving&&!failure&&!busy&&!listing;
+	const activePhoto=Platform.OS==="ios"&&photoReady;
+	const arrowActive=photoReady&&!!(full||exit?.shown());
+	function photoStep(delta:-1|1){
+		if(!frame.current||page?.key!==turn.current||(exit&&!exit.shown()))return false;
+		frame.current.postMessage({localView:1,op:"photoStep",delta});
+		return true;
+	}
+	usePhotoArrow("ArrowLeft",()=>photoStep(-1),arrowActive);
+	usePhotoArrow("ArrowRight",()=>photoStep(1),arrowActive);
+	usePhotoCopy(()=>{
+		if(!frame.current||page?.key!==turn.current||(exit&&!exit.shown()))return false;
+		frame.current.postMessage({localView:1,op:"copyCurrentPhoto"});
+		return true;
+	},activePhoto&&!!(full||exit?.shown()));
 	const onMessage = (raw: unknown) => {
 		const m = raw as Message;
 		if (!page || m?.localView !== 1) return;
-		const key = page.key, reply = (body: object) => { if (key === turn.current) frame.current?.postMessage({ localView: 1, id: m.id, ...body }); };
+		const key = page.key;
+		const post = (body:object) => {
+			if(key===turn.current)frame.current?.postMessage({localView:1,id:m.id,...body});
+		};
+		let delivery:{result?:object}|undefined;
+		if(page.photo&&m.id){
+			if(key!==turn.current)return;
+			const replies=photoReplies.current;
+			if(m.op==="photoAck"){replies.delete(m.id);return}
+			if(m.op==="fetch"||m.op==="more"){
+				const existing=replies.get(m.id);
+				if(existing){if(existing.result)post(existing.result);return}
+				if(replies.size>=8)replies.delete(replies.keys().next().value!);
+				delivery={};
+				replies.set(m.id,delivery);
+			}
+		}
+		const reply = (body:object) => {
+			if(delivery)delivery.result=body;
+			post(body);
+		};
 		const answer = (job: Promise<unknown>) => void job.then(data => reply({ data }), error => reply({ error: error instanceof Error ? error.message : String(error) }));
+		if(m.op==="viewerEscape"&&key===turn.current&&(page.photo||page.video||page.pdf||page.office)){
+			escapeViewer();return;
+		}
 		if (page.office && !["position","fetch", "more", "viewState", "viewReady"].includes(m.op ?? "")) return;
 		switch (m.op) {
 			case "pdfFind":
@@ -157,12 +259,36 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			case "position":
 				if(page.pdf||page.office||page.video)rememberPosition(page.url,m.data);
 				return;
+			case "videoMounted":
+				if (media && page.video && VIDEO.test(target) && key === turn.current) setMountedVideo(key);
+				return;
+			case "videoClose":
+				if (page.video && (VIDEO.test(target)||AUDIO.test(target)) && key===turn.current && exit?.shown()) { if(media)setLeaving(true); exit.go(); }
+				return;
+			case "videoExpand":
+				if(page.video && VIDEO.test(target) && !media && !full && key===turn.current && exit?.shown())resize(true);
+				return;
+			case "playerGesture":
+				if (page.video && key === turn.current && typeof m.data === "boolean") setPlayerOwnsGesture(m.data);
+				return;
 			case "photoShade":
-				if (exit?.overlay && page.photo && key === turn.current && typeof m.data === "number" && m.data >= 0 && m.data <= 1) setShade(m.data);
+			case "videoShade":
+				if (exit?.overlay && (m.op==="photoShade"?page.photo:page.video) && key === turn.current && typeof m.data === "number" && m.data >= 0 && m.data <= 1) setShade(m.data);
+				return;
+			case "copyPhoto":
+				if(activePhoto&&key===turn.current&&(!exit||exit.shown())&&m.id){
+					copiedPhoto.current=undefined;
+					void writePhoto(imageClipboard(),m.data).then(verified=>{
+						if(verified&&key===turn.current&&exit?.shown()){
+							copiedPhoto.current=key;
+						}
+						reply({data:verified});
+					},()=>reply({error:"Copy failed"}));
+				}
 				return;
 			case "photoClose":
 				if (page.photo && key === turn.current) {
-					if (exit) { setLeaving(true); exit.go(); }
+					if (exit?.shown()) closeViewer();
 					else if (full) resize(false);
 				}
 				return;
@@ -181,8 +307,17 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 					pending.current();
 				}
 				return;
+			case "pageFullscreen":
+				if (htmlPage && key === turn.current && typeof m.data === "boolean" && m.data !== full
+					&& !leaving && !listing && (!exit || exit.shown())) resize(m.data);
+				return;
 			case "viewReady":
-				if (page.photo) frame.current?.postMessage({ localView: 1, op: "config", overlay: !!exit?.overlay, full, restoring: restore.current?.key === key, close: !!exit || full, mobile: Platform.OS !== "web" });
+				if (htmlPage && key === turn.current) post({op:"pageLayout",data:full});
+				if(page.video)frame.current?.postMessage({localView:1,op:"padConfig",data:!!exit});
+				if (media && page.video && VIDEO.test(target)) frame.current?.postMessage({
+					localView:1, op:"videoLayout", data:{overlay:!!exit?.overlay,title:page.title,close:t("close"),full:t("full"),shrink:t("shrink")},
+				});
+				if (page.photo) frame.current?.postMessage({ localView: 1, op: "config", ios:Platform.OS==="ios", nativeCopy:Platform.OS==="ios"&&!!imageClipboard(), overlay: !!exit?.overlay, full, restoring: restore.current?.key === key, close: !!exit || full, mobile: Platform.OS !== "web" });
 				if (restore.current?.key === key) {
 					frame.current?.postMessage({ localView: 1, op: "restoreView", data: restore.current.data });
 					restore.current = null;
@@ -196,7 +331,11 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 				if (request.method !== "GET" || !/\/\.lobi\/[a-f0-9-]{36}\/\d+(?:\.jpg)?$/.test(request.url)) return answer(get(request));
 				const cache = recent.current, url = request.url;
 				const hit = cache.get(url);
-				if (hit) return answer(hit);
+				if (hit) {
+					// A prefetched multipart response owns a one-use continuation.
+					if(page.photo)cache.delete(url);
+					return answer(hit);
+				}
 				const task = get(request);
 				if (cache.size >= (page.photo ? 3 : 8)) cache.delete(cache.keys().next().value!);
 				cache.set(url,task);
@@ -226,41 +365,75 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 			style={({ pressed }) => ({ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: pressed ? colors.surface2 : "transparent" })}>
 			<Icon name={icon} size={20} color={colors.foreground} />
 		</Pressable>;
-	const photoBackground = exit?.overlay ? "transparent" : "#050506";
+	const videoSheet = !!page && mountedVideo === page.key && !failure;
+	const photoBackground = !exit?.overlay ? "#050506" : media ? "transparent" : `rgba(5,5,6,${shade})`;
 
+	const failedPath = missingPath ?? (address.startsWith("https://"+FILE_HOST+"/") ? shown(address) :
+		/^https?:/i.test(address) ? null : address);
 	const content = (
-		<View style={{ flex: 1, minHeight: 0, backgroundColor: page?.photo ? photoBackground : page && !failure ? "#fff" : colors.surface0 }}>
-			{failure ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 10 }}>
+		<View style={{ flex: 1, minHeight: 0, backgroundColor: !failure && (page?.photo || videoSheet) ? photoBackground : page && !failure ? "#fff" : colors.surface0 }}>
+			{failure ? <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 }}>
 				<Icon name="FileX" size={28} color={colors.foregroundMuted} />
-				<Text style={{ color: colors.foreground, fontSize: 16, fontWeight: "600" }}>{t("failed")}</Text>
-				<Text selectable style={{ color: colors.foregroundMuted, fontSize: 14, lineHeight: 20, textAlign: "center" }}>{failure}</Text>
+				<Text style={{ color: colors.foreground, fontSize: 16, fontWeight: "600" }}>{t(missingPath ? "missing" : "failed")}</Text>
+				{!missingPath && <Text selectable style={{ color: colors.foregroundMuted, fontSize: 14, lineHeight: 20, textAlign: "center" }}>{failure}</Text>}
+				{failedPath && <View style={{ width:"100%", maxWidth:540, borderRadius:12, backgroundColor:colors.surface1, paddingHorizontal:14, paddingTop:12 }}>
+					<Text selectable style={{ color:colors.foreground,fontSize:14,lineHeight:21,...(Platform.OS==="web"?{overflowWrap:"anywhere"}:{}) }}>{failedPath}</Text>
+					<Pressable accessibilityRole="button" style={{alignSelf:"flex-end",minHeight:44,justifyContent:"center"}}
+						onPress={async()=>{try{await copyText(failedPath);setCopyLabel("copied")}catch{setCopyLabel("copyFailed")}}}>
+						<Text style={{color:colors.foreground,fontWeight:"600"}}>{t(copyLabel)}</Text>
+					</Pressable>
+				</View>}
 				<Pressable accessibilityRole="button" onPress={() => void load(address)} style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 10, justifyContent: "center", backgroundColor: colors.surface2 }}>
 					<Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>{t("retry")}</Text>
 				</Pressable>
-			</View> : page ? <HtmlFrame key={page.key} ref={frame} html={page.html} csp={page.csp} fill scrollEnabled={!page.photo && !page.video} onMessage={onMessage} />
+			</ScrollView> : page ? <HtmlFrame key={page.key} ref={frame} html={page.html} csp={page.csp} fill scrollEnabled={Platform.OS==="ios" || (!page.photo && !page.video)} onMessage={onMessage} />
 				: <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><Text style={{ color: colors.foregroundMuted, fontSize: 14 }}>{t("loading")}</Text></View>}
 		</View>
 	);
 	if (leaving) return null;
 	if (media || (full && page?.video)) return <MediaSurface
-		showBar={!page?.photo || !!failure} title={page?.title ?? ""} full={full}
-		overlay={!!exit?.overlay} shade={shade}
+		dismissing={dismissing} onDismiss={completeDismissal}
+		showBar={!videoSheet && (!page?.photo || !!failure)} title={page?.title ?? ""} full={full}
+		overlay={!!exit?.overlay} shade={shade} playerOwnsGesture={playerOwnsGesture}
 		close={() => {
-			if (exit) { setLeaving(true); exit.go(); }
+			if (exit?.shown()) closeViewer();
 			else resize(false);
 		}}
+		seek={media && page?.video && VIDEO.test(target) ? (phase,fraction)=>frame.current?.postMessage({
+			localView:1,op:"scrub",data:{phase,fraction},
+		}) : undefined}
 		toggle={media && page?.video ? () => resize(!full) : undefined}>
 		{content}
 	</MediaSurface>;
+	const addressLabel = <Text numberOfLines={1} ellipsizeMode="middle" style={{ lineHeight: 44, minWidth: 0, paddingLeft: trail.length || exit ? 4 : 16, color: colors.foregroundMuted, fontSize: 13 }}>{shown(address)}</Text>;
+	const pdfClose = exit && PDF.test(target) ? (
+		<Pressable accessibilityRole="button" accessibilityLabel={t("close") + " PDF"} onPress={exit.go}
+			style={({pressed})=>({height:44,minWidth:44,maxWidth:"32%",paddingHorizontal:8,gap:4,flexDirection:"row",alignItems:"center",
+				justifyContent:"center",borderRadius:10,backgroundColor:pressed?colors.surface2:"transparent"})}>
+			<Icon name="X" size={18} color={colors.foreground}/>
+			<Text numberOfLines={1} style={{fontWeight:"600",fontSize:13,flexShrink:1,color:colors.foreground}}>{t("close")}</Text>
+		</Pressable>
+	) : null;
 	if (full) return <Modal visible presentationStyle="fullScreen" animationType="none"
-		supportedOrientations={["portrait", "landscape"]} onRequestClose={() => resize(false)}>
+		supportedOrientations={["portrait","portrait-upside-down","landscape-left","landscape-right"]} onRequestClose={() => resize(false)}>
 		<SafeAreaView style={{ flex: 1, backgroundColor: colors.surface0 }}>
 			<View style={{ flex: 1, marginTop: Platform.OS === "android" ? StatusBar.currentHeight ?? 32 : 0,
 				marginBottom: Platform.OS === "android" ? 24 : 0 }}>
+				{htmlPage && <View style={{flexDirection:"row",alignItems:"center",height:44,paddingHorizontal:4}}>
+					<View style={{flex:1}}>{addressLabel}</View>
+					{tool("Minimize",t("shrink"),()=>resize(false))}
+				</View>}
+				{pdfClose && <View style={{flexDirection:"row",alignItems:"center",height:44,paddingHorizontal:4}}>
+					{pdfClose}
+					<PullTitle close={()=>exit?.go()}>
+						<Text numberOfLines={1} ellipsizeMode="middle" style={{lineHeight:44,textAlign:"center",fontSize:13,color:colors.foregroundMuted}}>{page?.title}</Text>
+					</PullTitle>
+					{tool("Minimize",t("shrink"),()=>resize(false))}
+				</View>}
 				{content}
-				{(!page?.photo || failure) && <Pressable accessibilityRole="button" accessibilityLabel={t("shrink")} onPress={() => resize(false)}
+				{!htmlPage && !pdfClose && (!page?.photo || failure) && <Pressable accessibilityRole="button" accessibilityLabel={t("shrink")} onPress={() => resize(false)}
 					style={{ position: "absolute", top: 6, right: 8, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: "rgba(20,24,33,0.76)" }}>
-					<Icon name="X" size={20} color="#fff" />
+					<Icon name={page?.pdf ? "Minimize" : "X"} size={20} color="#fff" />
 				</Pressable>}
 			</View>
 		</SafeAreaView>
@@ -268,14 +441,14 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, docum
 	if (page?.photo && !failure) return content;
 	return <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
 		<View style={{ flexDirection: "row", alignItems: "center", height: 44, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-			{exit && tool("X", t("close"), exit.go)}
+			{exit && (pdfClose ?? tool("X", t("close"), exit.go))}
 			{trail.length > 0 && tool("ChevronLeft", t("back"), back)}
-			{documentTitle && !trail.length ? documentTitle : <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, minWidth: 0, paddingLeft: trail.length || exit ? 4 : 16, color: colors.foregroundMuted, fontSize: 13 }}>{shown(address)}</Text>}
+			{documentTitle && !trail.length ? documentTitle : exit ? <PullTitle close={exit.go}>{addressLabel}</PullTitle> : <View style={{flex:1,minWidth:0}}>{addressLabel}</View>}
 			{errors.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={t("errors") + " " + errors.length} accessibilityState={{ expanded: listing }} onPress={() => setListing(!listing)}
 				style={{ minWidth: 44, height: 44, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center" }}>
 				<Icon name="TriangleAlert" size={16} color="#c98a2b" /><Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>{errors.length}</Text>
 			</Pressable>}
-			{page && !busy && !failure && (Platform.OS !== "web" || HTML.test(target)) &&
+			{page && !busy && !failure && (Platform.OS !== "web" || HTML.test(target) || !!pdfClose) &&
 				<Pressable accessibilityRole="button" onPress={() => resize(true)} accessibilityLabel={t("full")}
 					style={{ flexShrink: 0, minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}>
 					<Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "600", color: colors.foreground }}>{t("full")}</Text>

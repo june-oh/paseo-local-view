@@ -8,16 +8,17 @@ export const openPage = defineRpc({
 	name: "page.open",
 	input: z.object({
 		target: z.string().trim().min(1).max(4000),
+		chatAlbum: z.object({paths:z.array(z.string().min(1).max(4000)).min(1).max(256),index:z.number().int().min(0).max(255)}).optional(),
 		archivePhoto: z.object({path:z.string().max(4000),version:z.string().max(100)}).optional(),
 		agentId: z.string().max(200).optional(),
 		session: z.string().max(100).optional(),
 		// What a form on the page before sends. Its answer is the next page.
 		form: z.object({ type: z.string().max(300), body: z.string() }).optional(),
 	}),
-	output: z.object({
-		session: z.string(), url: z.string(), title: z.string(), photo: z.boolean().optional(), video: z.boolean().optional(), office: z.boolean().optional(), pdf: z.boolean().optional(), ...piece,
+	output: z.union([z.object({missingPath:z.string()}), z.object({
+		session: z.string(), url: z.string(), title: z.string(), photo: z.boolean().optional(), warmPhoto: z.string().optional(), video: z.boolean().optional(), office: z.boolean().optional(), pdf: z.boolean().optional(), ...piece,
 		csp: z.object({ resourceDomains: z.array(z.string()), connectDomains: z.array(z.string()) }),
-	}),
+	})]),
 });
 
 export const more = defineRpc({ name: "page.more", input: z.object({ more: z.string().max(100) }), output: z.object(piece) });
@@ -47,7 +48,7 @@ export const videoTiming = defineRpc({
 	name: "video.timing",
 	input: z.object({
 		session: z.string().uuid(),
-		stage: z.enum(["no-source","mime","open","append","timeout","media-error","media-open","object-open","object-ready","sample","empty","buffered-wait","media-decode","media-format","transport","download","ready"]),
+		stage: z.enum(["no-source","mime","open","append","timeout","media-error","media-open","object-open","object-ready","sample","empty","buffered-wait","seek-paused","seek-empty","seek-buffered","seek-ok","seek-blocked","media-decode","media-format","transport","download","ready"]),
 		mode: z.enum(["MMS","MSE","file"]),
 		elapsed: z.number().int().nonnegative(), bytes: z.number().int().nonnegative(), transferMs: z.number().int().nonnegative(),
 	}),
@@ -64,6 +65,11 @@ export const pdfFind=defineRpc({
 	name:"pdf.find",
 	input:z.object({session:z.string().uuid(),query:z.string().trim().min(1).max(160)}),
 	output:z.array(z.number().int().positive())
+});
+export const galleryImage=defineRpc({
+	name:"gallery.image",
+	input:z.object({path:z.string().min(1).max(4000)}),
+	output:z.object({mime:z.string(),ratio:z.number().positive().optional(),text:z.string(),more:z.string().nullable()})
 });
 export const markdownAsset=defineRpc({
 	name:"markdown.asset",

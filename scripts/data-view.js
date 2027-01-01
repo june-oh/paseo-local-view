@@ -29,7 +29,7 @@ export function csvView(main,text,ext,ko){
 	let header=data.length>1,sort=-1,dir=1,query="",rows=[];
 	// Ordinary sheets use one table. Only window the DOM for large ones.
 	const virtual=data.length*width>6000 || data.length>1000;
-	const rowHeight=39;
+	const rowHeight=matchMedia("(pointer:coarse)").matches?44:39;
 	let selected="",paint=()=>{};
 	const resize=new ResizeObserver(()=>paint());
 	resize.observe(grid);

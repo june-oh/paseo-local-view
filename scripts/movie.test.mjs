@@ -100,3 +100,39 @@ for (const extension of ["mp4","mov","webm","m4v"]) test("stream and seek a loca
 	if(movie.original) await assert.rejects(readOriginal(movie,0),/changed/);
 	await assert.rejects(moviePart(movie,"changed",0,0),/changed/);
 });
+
+test("finished video cues the first frame once and preserves manual playback",()=>{
+ const code=player(60,true,50000000);
+ const prepare=new Script(code.slice(code.indexOf("function prepareReplay("),code.indexOf("v.addEventListener('ended',prepareReplay)"))+";prepareReplay");
+ for(const cached of [true,false]){
+  const starts=[];
+  const v={ended:true,currentTime:60,muted:false,pause(){this.paused=true}};
+  const ctx={v,clearTimeout(){},recovery:0,fullFile:false,sb:{},soundOnly:false,position:60,priming:false,ahead:()=>cached?2:0,run:t=>starts.push(t)};
+  prepare.runInNewContext(ctx)();
+  assert.equal(v.currentTime,0);
+  assert.equal(v.muted,false);
+  assert.equal(v.paused,true);
+  assert.deepEqual(starts,cached?[]:[0]);
+  assert.equal(ctx.priming,!cached);
+ }
+});
+
+test("short clips do not restore stale positions and small stalled streams recover once",()=>{
+ const code=player(6,false,6000000,true);
+ const point=new Script(code.slice(code.indexOf("function resumePoint"),code.indexOf("function begin(data)"))+";resumePoint");
+ assert.equal(point.runInNewContext({duration:6,soundOnly:false})(3),0);
+ assert.equal(point.runInNewContext({duration:60,soundOnly:false})(17),17);
+ const check=new Script(code.slice(code.indexOf("let recovery=0"),code.indexOf("let priming=false"))+";checkPlayback");
+ const jobs=[],errors=[],v={currentTime:0};
+ const context={v,soundOnly:false,original:true,size:6000000,document:{},ready:false,fullFile:false,
+  setTimeout(fn){jobs.push(fn);return 1},fallback(e){errors.push(e);context.fullFile=true}};
+ const probe=check.runInNewContext(context);
+ probe(true);probe(true);
+ assert.equal(jobs.length,1);
+ context.ready=true;jobs.shift()();
+ probe(false);v.currentTime=1;jobs.shift()();
+ assert.equal(errors.length,0);
+ probe(false);jobs.shift()();probe(false);
+ assert.deepEqual(errors,["timeout"]);
+ assert.equal(jobs.length,0);
+});

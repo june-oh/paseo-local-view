@@ -155,7 +155,7 @@ function render(){
 				ALLOWED_TAGS:["h1","h2","h3","h4","h5","h6","p","hr","br","strong","em","u","del","blockquote","ul","ol","li","table","thead","tbody","tr","td","th","pre","code","span","input"],
 				ALLOWED_ATTR:["data-lobi","class","start","align","checked","disabled","type"]}));
 			for(const table of article.querySelectorAll("table")){
-				const box=document.createElement("div");box.className="table";table.replaceWith(box);box.append(table);
+				const box=document.createElement("div");box.className="table";box.tabIndex=0;table.replaceWith(box);box.append(table);
 			}
 			if(!readOnly){enableTasks(article);links.attach(article);}
 			main.append(article);

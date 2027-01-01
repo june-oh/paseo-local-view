@@ -1,6 +1,7 @@
+import {useViewerEscape,frameEscape} from "./viewer-escape";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {View,Pressable,FlatList,Text,ActivityIndicator} from "react-native";
-import {useRpc,useTranslation,type PluginClientContext,type PluginFilePanelProps} from "@getpaseo/plugin/client";
+import {useWorkspaceLayout,useRpc,useTranslation,type PluginClientContext,type PluginFilePanelProps} from "@getpaseo/plugin/client";
 import {HtmlFrame,TextInput} from "@getpaseo/plugin/client/ui";
 import {archive,type ArchiveItem} from "../shared/archive";
 import {messages} from "./i18n";
@@ -73,19 +74,30 @@ function Browser(props:Props){
 		else if(preview)setPreview(undefined);
 		else{setFolder(folder.slice(0,folder.lastIndexOf("/",folder.length-2)+1));setQuery("");setError("");}
 	}
+	const tabs=useWorkspaceLayout(props.workspaceId);
+	function escapeArchive(){
+		const state=tabs.get(),id=props.tab.id;
+		if(state.focusedTabId!==id)return false;
+		if(photo||preview||folder)back();
+		else if(query)setQuery("");
+		else if(state.tabs.some(t=>t.id===id&&!t.modified))tabs.close(id);
+		else return false;
+		return true;
+	}
+	useViewerEscape(escapeArchive,!photo);
 	const labels={folder:"›",locked:ko?"암호화":"Locked",large:ko?"미리보기 한도 초과":"Too large",other:ko?"목록만":"List only",text:"",image:""};
 	return <View style={{flex:1,backgroundColor:colors.surface0}}>
 		<View style={{flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:14,minHeight:48,backgroundColor:colors.surface1}}>
-			{(photo||preview||folder)&&<Pressable hitSlop={8} onPress={back}><Text style={{color:colors.accent}}>‹ {ko?"뒤로":"Back"}</Text></Pressable>}
+			{(photo||preview||folder)&&<Pressable accessibilityRole="button" style={{minWidth:44,minHeight:44,justifyContent:"center"}} onPress={back}><Text style={{color:colors.accent}}>‹ {ko?"뒤로":"Back"}</Text></Pressable>}
 			<Text numberOfLines={1} ellipsizeMode="middle" style={{flex:1,color:colors.foreground,fontWeight:"600"}}>{photo||preview?.name||folder||file.name}</Text>
-			{busy?<ActivityIndicator/>:<Pressable hitSlop={8} onPress={()=>setRevision(n=>n+1)}><Text style={{color:colors.accent}}>{ko?"새로고침":"Reload"}</Text></Pressable>}
+			{busy?<ActivityIndicator/>:<Pressable accessibilityRole="button" style={{minWidth:44,minHeight:44,justifyContent:"center"}} onPress={()=>setRevision(n=>n+1)}><Text style={{color:colors.accent}}>{ko?"새로고침":"Reload"}</Text></Pressable>}
 		</View>
-		{!!error&&<Text style={{padding:12,color:colors.statusDanger}}>{error}</Text>}
+		{!!error&&<Text selectable style={{padding:12,color:colors.statusDanger}}>{error+"\n"+file.path}</Text>}
 		{photo?<Viewer {...props} params={{u:photo}} archivePhoto={{path:file.path,version:version.current}}
 			exit={{shown:()=>true,go:()=>setPhoto(undefined)}}/>:preview?
-			<HtmlFrame fill scrollEnabled html={preview.html} csp={{connectDomains:[],resourceDomains:[]}}/>:
+			<HtmlFrame fill scrollEnabled html={frameEscape(preview.html)} onMessage={m=>{if((m as {op?:string})?.op==="viewerEscape")escapeArchive();}} csp={{connectDomains:[],resourceDomains:[]}}/>:
 			<>
-				<TextInput value={query} onChangeText={setQuery} placeholderTextColor={colors.foregroundMuted} placeholder={ko?"하위 폴더까지 검색":"Search including subfolders"} autoCapitalize="none" autoCorrect={false} style={{margin:12,padding:10,backgroundColor:colors.surface1,color:colors.foreground,borderRadius:9}}/>
+				<TextInput value={query} onChangeText={setQuery} placeholderTextColor={colors.foregroundMuted} placeholder={ko?"하위 폴더까지 검색":"Search including subfolders"} autoCapitalize="none" autoCorrect={false} style={{minHeight:44,fontSize:16,margin:12,padding:10,backgroundColor:colors.surface1,color:colors.foreground,borderRadius:9}}/>
 				<FlatList key={folder} data={rows} keyExtractor={item=>item.name} keyboardShouldPersistTaps="handled"
 					ListEmptyComponent={!busy&&!error?<Text style={{...muted,padding:16}}>{ko?"항목이 없어요":"No entries"}</Text>:null}
 					renderItem={({item})=>{
@@ -93,7 +105,7 @@ function Browser(props:Props){
 						return <Pressable disabled={!enabled||busy} onPress={()=>{if(dir){setQuery("");setFolder(item.name);setError("");}else if(item.kind==="image"){setError("");setPhoto(item.name);}else void open(item.name);}}
 							style={{flexDirection:"row",alignItems:"center",gap:12,minHeight:52,paddingHorizontal:16,borderBottomWidth:0.5,borderColor:colors.border}}>
 							<Text style={{flex:1,color:dir?colors.accent:colors.foreground,fontWeight:dir?"600":"400"}}>{item.name.slice(folder.length)}</Text>
-							<Text style={muted}>{dir?"":size(item.size)+"  "}{labels[item.kind]}</Text>
+							<Text style={[muted,{maxWidth:"42%"}]}>{dir?"":size(item.size)+"  "}{labels[item.kind]}</Text>
 						</Pressable>;
 					}}/>
 			</>}
