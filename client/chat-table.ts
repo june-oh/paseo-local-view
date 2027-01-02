@@ -46,6 +46,7 @@ export function splitTables(markdown:string) {
 // Keep simple emphasis in the same text block as plain cells. Delegate
 // links, code and other rich Markdown to the host without losing actions.
 export function cellRuns(value:string){
+	value=value.replace(/<br\s*\/?>/gi,"\n");
 	const runs:{text:string;bold:boolean}[]=[];
 	let pos=0;
 	for(const m of value.matchAll(/(\*\*|__)([^*_]+?)\1/g)){
@@ -60,12 +61,9 @@ export function cellRuns(value:string){
 
 export function widths(rows:string[][], available:number) {
 	const desired=rows[0].map((_,i)=>Math.min(300,Math.max(80,...rows.map(r=>
-		32+Array.from(cellRuns(r[i])?.map(v=>v.text).join("")??r[i]).reduce((n,c)=>n+(c.charCodeAt(0)>255?16:9),0)))));
-	const min=desired.map(w=>Math.min(w,112));
-	const total=(a:number[])=>a.reduce((x,y)=>x+y,0);
-	const room=available-total(min);
-	if(room<=0)return desired;
-	const growth=total(desired)-total(min);
-	if(growth<=room)return desired.map(w=>w+(room-growth)/desired.length);
-	return min.map((w,i)=>w+room*(desired[i]-w)/growth);
+		32+Math.max(...(cellRuns(r[i])?.map(v=>v.text).join("")??r[i]).split("\n").map(line=>
+			Array.from(line).reduce((n,c)=>n+(c.charCodeAt(0)>255?16:9),0)))))));
+	// Only distribute spare space. The table's horizontal scroller handles overflow.
+	const spare=available-desired.reduce((x,y)=>x+y,0);
+	return spare>0?desired.map(w=>w+spare/desired.length):desired;
 }

@@ -1,7 +1,6 @@
 import {photoParts,repairFileLinks, type PhotoPart} from "./inline-photo";
 
-export function fitPreview(width:number,height:number,ratio?:number){
- if(!ratio||!Number.isFinite(ratio)||ratio<=0)return {width,height};
+export function fitPreview(width:number,height:number,ratio:number){
  return {width:Math.min(width,height*ratio),height:Math.min(height,width/ratio)};
 }
 
@@ -87,22 +86,26 @@ export function desktopHeight(width:number,ratio:number,single=false){
 }
 
 // The pressable includes the empty sides of a contained portrait.
-export function desktopGutter(width:number,center:number,height:number,ratio:number){
+export function galleryGutter(width:number,center:number,height:number,ratio:number){
 	const visible=ratio>0?Math.min(center,height*ratio):center;
 	return Math.max(0,(width-visible)/2);
 }
 
 export function galleryLayout(width:number,desktop=false){
-	// A 48px navigation target and the 8px gap fit in each desktop gutter.
-	const peek=desktop&&width>=600?56:width>=240?Math.min(96,Math.max(48,Math.round(width*.115))):0;
+	// Arrows live below the photo. Reserve only a sliver of each neighbour.
+	const peek=desktop?24:width>=240?Math.max(18,Math.round(width*.045)):0;
 	const height=Math.min(320,Math.max(216,Math.round(width*.94)));
 	const sideScale=peek ? .76 : 1;
-	const gap=peek?8:0;
-	// Allow for the blank margins of a contained tall screenshot. Keep at
-	// least one button's width of the actual next picture inside the chat.
-	const limit=(width/2+height*.45*sideScale/2-48-gap)*2/(1+sideScale);
-	const center=desktop ? Math.min(1000,width-2*peek) : Math.min(610,Math.max(0,width-2*peek),Math.max(236,limit));
+	const gap=peek?(desktop?8:5):0;
+	const center=Math.min(desktop?width:610,Math.max(0,width-2*peek));
 	const stride=center*(1+sideScale)/2+gap;
 	const interval=Math.min(184,Math.round(stride));
 	return {center,height,peek,sideScale,gap,stride,interval};
+}
+
+// Keep the visible edge fixed even if the neighbouring photo is a narrow portrait.
+export function slideStride(layout:ReturnType<typeof galleryLayout>,height:number,ratio?:number){
+	const {center,stride,sideScale}=layout;
+	const fitted=ratio?Math.min(center,height*ratio):center;
+	return stride-(center-fitted)*sideScale/2;
 }

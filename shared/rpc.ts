@@ -69,7 +69,7 @@ export const pdfFind=defineRpc({
 export const galleryImage=defineRpc({
 	name:"gallery.image",
 	input:z.object({path:z.string().min(1).max(4000)}),
-	output:z.object({mime:z.string(),ratio:z.number().positive().optional(),text:z.string(),more:z.string().nullable()})
+	output:z.object({mime:z.string(),ratio:z.number().positive(),text:z.string(),more:z.string().nullable()})
 });
 export const markdownAsset=defineRpc({
 	name:"markdown.asset",

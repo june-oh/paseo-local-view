@@ -37,3 +37,11 @@ test("bold and mixed cells retain column alignment and use visible width",async(
  assert.equal(cellRuns("[**link**](https://example.org)"),undefined);
  assert.equal(cellRuns("**unclosed"),undefined);
 });
+
+test("line breaks in a cell show as lines, and plain numbers stay numbers",async()=>{
+ const {cellRuns,widths}=await import("../client/chat-table.ts");
+ assert.deepEqual(cellRuns("one<br/>two"),[{text:"one\ntwo",bold:false}]);
+ assert.deepEqual(widths([["x"],["long words here<br>short"]],0),widths([["x"],["long words here"]],0));
+ assert.equal(tableTSV([["-1,234.5","+3%","-.5","-A1","-1+2"]]),"-1,234.5\t+3%\t-.5\t'-A1\t'-1+2");
+ for(const s of ["-","+","-%","+%","-."])assert.equal(tableTSV([[s]]),"'"+s);
+});

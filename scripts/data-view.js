@@ -69,7 +69,7 @@ export function csvView(main,text,ext,ko){
 				const cell=row.insertCell(),v=data[i][c]??"";
 				cell.textContent=v;
 				if(selected===i+":"+c)cell.classList.add("selected");
-				if(query&&v.toLowerCase().includes(query))cell.className="hit";
+				if(query&&v.toLowerCase().includes(query))cell.classList.add("hit");
 				cell.onclick=()=>{
 					grid.querySelector(".selected")?.classList.remove("selected");
 					selected=i+":"+c;
@@ -93,6 +93,7 @@ export function csvView(main,text,ext,ko){
 }
 
 export function jsonView(main,text,ext,ko){
+	text=text.replace(/^\uFEFF/,"");
 	// Avoid allocating an enormous object tree from a small, very dense file.
 	const scanner=createScanner(text,true);
 	let depth=0,count=0;

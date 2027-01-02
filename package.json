@@ -1,7 +1,7 @@
 {
   "name": "paseo-local-view",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "files": [
     "paseo-plugin.json",
     "Lobi.mp4",
@@ -21,6 +21,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test scripts/*.test.mjs",
+    "build:dimensions": "node scripts/build-dimensions.mjs",
     "build:zip": "node scripts/build-zip.mjs",
     "build:office": "node scripts/build-office.mjs",
     "build:reader": "node scripts/build-reader.mjs",
@@ -39,6 +40,7 @@
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
     "highlight.js": "11.13.0",
+    "image-size": "2.4.0",
     "jsonc-parser": "3.3.1",
     "jszip": "3.10.2",
     "marked": "18.4.4",

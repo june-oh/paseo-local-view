@@ -1,11 +1,13 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
+import {mousePaging} from "./mouse-paging";
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
 import {Animated,Image,Platform,Pressable,ScrollView,Text,TextInput,View} from "react-native";
+import {previewCache,type Preview} from "./preview-cache";
 import {usePhotoArrow} from "./viewer-escape";
 import {useAgent,useWorkspaceLayout,usePaseo,useRpc,type PluginPaseoApi,type PluginHostProps} from "@getpaseo/plugin/client";
 import {galleryImage,more} from "../shared/rpc";
 import {Markdown,Icon,ScrollView as HostScrollView} from "@getpaseo/plugin/client/ui";
 import {photoParts} from "./inline-photo";
-import {fitPreview,desktopGutter,desktopHeight,galleryLayout,galleryBound,galleryTarget,galleryIndex,identity,imageOnly,restingSlide,type Picture} from "./gallery-runs";
+import {fitPreview,galleryGutter,desktopHeight,slideStride,galleryLayout,galleryBound,galleryTarget,galleryIndex,identity,imageOnly,restingSlide,type Picture} from "./gallery-runs";
 import {useLabels} from "./i18n";
 import {cleanPath,GALLERY_PREVIEW} from "../shared/links";
 
@@ -86,35 +88,36 @@ export function useGallery(agent:string,ms:number,id:string|undefined,text:strin
 	return groups.get(key);
 }
 
-// Keep image fitting independent of the pager's transforms and Markdown layout.
-function NativeGalleryImage({path,md,width,height}:{path:string;md:string;width:number;height:number}){
+// Capture the RPCs in Lobi's own surface, even when GenUI renders the strip.
+export function usePreviewLoader(){
 	const read=useRpc(galleryImage),rest=useRpc(more);
-	const [image,setImage]=useState<{uri:string;ratio?:number}|null>();
+	return useCallback(async(path:string)=>{
+		const first=await read({path});
+		let data=first.text;
+		for(let token=first.more;token;){
+			const piece=await rest({more:token});
+			data+=piece.text;
+			token=piece.more;
+		}
+		const uri="data:"+first.mime+";base64,"+data;
+		return {uri,ratio:first.ratio};
+	},[read,rest]);
+}
+type Loader=ReturnType<typeof usePreviewLoader>;
+
+function NativeGalleryImage({path,width,height,cache,report}:{report:(ratio:number)=>void;path:string;width:number;height:number;cache:ReturnType<typeof previewCache>}){
+	const [image,setImage]=useState<Preview|null|undefined>(()=>cache.peek(path));
 	useEffect(()=>{
 		let active=true;
-		async function load(){
-			const first=await read({path});
-			let data=first.text;
-			for(let token=first.more;active&&token;){
-				const piece=await rest({more:token});
-				data+=piece.text;
-				token=piece.more;
-			}
-			if(active)setImage({uri:"data:"+first.mime+";base64,"+data,ratio:first.ratio});
-		}
-		load().catch(()=>{if(active)setImage(null);});
+		cache.get(path).then(value=>{if(active)setImage(value)},()=>{if(active)setImage(null)});
 		return ()=>{active=false;};
-	},[path,read,rest]);
-	if(image===null)return <Markdown>{md}</Markdown>;
-	const size=fitPreview(width,height,image?.ratio);
+	},[path,cache]);
+	useLayoutEffect(()=>{if(image)report(image.ratio)},[image,report]);
 	return <View style={{width,height,alignItems:"center",justifyContent:"center"}}>
-		{image&&<View style={{...size,borderRadius:8,overflow:"hidden"}}>
-			<Image source={{uri:image.uri}} resizeMode="contain" fadeDuration={0} style={size}
-				onLoad={({nativeEvent:{source}})=>{
-					if(!image.ratio&&source?.width>0&&source.height>0)
-						setImage(prev=>prev===image?{...image,ratio:source.width/source.height}:prev);
-				}} onError={()=>setImage(null)}/>
-		</View>}
+		{image?<Image source={{uri:image.uri}} resizeMode="contain" fadeDuration={0}
+			style={{...fitPreview(width,height,image.ratio),borderRadius:8}}
+			onError={()=>{cache.drop(path,image);setImage(null)}}/>
+			:image===null?<Icon name="Image" size={32} color="#888"/>:null}
 	</View>;
 }
 
@@ -165,7 +168,7 @@ function MeasuredPreview({children,report}:{children:React.ReactNode;report:(rat
 	return <View ref={ref}>{children}</View>;
 }
 
-export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:Picture[];theme:PluginHostProps["theme"];cwd?:string|null;open:(path:string,album?:{paths:string[];index:number})=>void}){
+export function Gallery({pictures,theme,cwd,open,agent,loadPreview}:{loadPreview:Loader;agent:string;pictures:Picture[];theme:PluginHostProps["theme"];cwd?:string|null;open:(path:string,album?:{paths:string[];index:number})=>void}){
 	const [width,setWidth]=useState(0);
 	const [selected,setSelected]=useState(false);
 	const release=useMemo(()=>()=>{
@@ -190,6 +193,7 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 		releaseStrip=release;
 		setSelected(true);
 	}
+	const previews=useMemo(()=>previewCache(loadPreview),[loadPreview,agent,cwd]);
 	const [page,setPage]=useState(0);
 	const ref=useRef<ScrollView>(null);
 	const [offset]=useState(()=>new Animated.Value(0));
@@ -199,19 +203,27 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 	const web=Platform.OS==="web";
 	const desktop=web&&width>=600;
 	const [ratios,setRatios]=useState<Record<string,number>>({});
-	const {center,height:base,peek,sideScale,stride,interval}=galleryLayout(width,desktop);
+	const layout=useMemo(()=>galleryLayout(width,desktop),[width,desktop]);
+	const {center,height:base,peek,sideScale,interval}=layout;
 	const single=pictures.length===1;
 	const heights=useMemo(()=>pictures.map(p=>desktop
 		?desktopHeight(single?width:center,ratios[p.path]||0,single)
 		:base),[pictures,width,desktop,center,ratios,base,single]);
 	const height=heights.reduce((a,b)=>Math.max(a,b),base);
+	const strides=useMemo(()=>pictures.map((p,i)=>slideStride(layout,heights[i],ratios[p.path])),[layout,pictures,heights,ratios]);
+	function report(p:Picture,r:number){
+		if(ratios[p.path]!==r)setRatios(prev=>({...prev,[p.path]:r}));
+	}
 	function preview(p:Picture,child:React.ReactNode){
-		return desktop?<MeasuredPreview report={r=>{
-			if(ratios[p.path]!==r)setRatios(prev=>({...prev,[p.path]:r}));
-		}}>{child}</MeasuredPreview>:child;
+		return web&&(desktop||!single)?<MeasuredPreview report={r=>report(p,r)}>{child}</MeasuredPreview>:child;
 	}
 	const step=web?width:interval;
 	const count=pictures.length;
+	useLayoutEffect(()=>{
+		if(!web||!step||single)return;
+		const node=ref.current?.getScrollableNode?.()??ref.current;
+		if(node?.addEventListener)return mousePaging(node,step,count,(x,animated)=>ref.current?.scrollTo({x,animated}));
+	},[web,step,count,single]);
 	const c=theme.colors;
 	const t=useLabels();
 	const index=Math.min(page,count-1);
@@ -227,10 +239,7 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 		function build(slot:number){
 			const inputRange=[-2,-1,0,1,2].map(n=>(slot+n)*step);
 			const interpolate=(outputRange:number[])=>offset.interpolate({inputRange,outputRange,extrapolate:"clamp"});
-			// Bring narrow neighbours in by their unused side margin.
-			const ratio=ratios[pictures[slot]?.path];
-			const fitted=ratio?Math.min(center,heights[slot]*ratio):center;
-			const dx=step-stride+(desktop?(center-fitted)*sideScale/2:0);
+			const dx=step-strides[slot];
 			return {
 				scale:interpolate([sideScale,sideScale,1,sideScale,sideScale]),
 				opacity:fade.interpolate({inputRange,outputRange:[0,.36,1,.36,0],extrapolate:"clamp"}),
@@ -242,7 +251,7 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 			cache.set(slot,value);
 			return value;
 		};
-	},[step,stride,sideScale,offset,fade,desktop,center,ratios,pictures,heights]);
+	},[step,strides,sideScale,offset,fade]);
 	const idle=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
 	const dragging=useRef(false);
 	const lastX=useRef(0);
@@ -309,7 +318,7 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 		}}>
 			<View pointerEvents="none">
 				{!web&&count>1&&GALLERY_PREVIEW.test(absolute)
-					?<NativeGalleryImage key={absolute} path={absolute} md={md} width={center*320/height} height={320}/>
+					?<NativeGalleryImage key={absolute} path={absolute} cache={previews} report={r=>report(p,r)} width={center} height={height}/>
 					:<Markdown>{md}</Markdown>}
 			</View>
 		</Pressable>;
@@ -336,40 +345,35 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 	// start on either edge. Never cover the selected image.
 	function edgeTarget(delta:number){
 		const enabled=!!pictures[index+delta];
-		if(!peek||(!enabled&&!desktop))return null;
-		const hit=desktop?desktopGutter(width,center,heights[index],ratios[pictures[index].path]||0)
-			:Math.min((width-center)/2,Math.max(peek,width/2-center/2-8));
+		if(!peek)return null;
+		const hit=galleryGutter(width,center,heights[index],ratios[pictures[index].path]||0);
 		return <Pressable accessible={false} focusable={false} tabIndex={-1}
 			onPress={enabled?()=>move(index+delta):undefined}
 			style={{position:"absolute",left:(web?0:index*step)+(delta<0?0:width-hit),
-				top:desktop?0:height*(1-sideScale)/2,width:hit,height:desktop?height:height*sideScale}}/>;
+				top:0,width:hit,height}}/>;
 	}
-	function arrow(delta:number){
-		const left=delta<0;
-		if(!pictures[index+delta])return null;
-		const inset=desktop?(width-center)/4-24:Math.max(0,Math.min((width-center)/2-48,width/2-stride+height*.45*sideScale/2-48));
-		const visibility=resting?1:fade.interpolate({
-			inputRange:[index-.42,index-.08,index,index+.08,index+.42].map(n=>n*step),
-			outputRange:[0,1,1,1,0],extrapolate:"clamp",
-		});
-		return <Animated.View pointerEvents="box-none" style={{position:"absolute",opacity:visibility,
-			top:peek?height/2-24:height,width:48,height:48,[left?"left":"right"]:peek?inset:width/2-85}}>
-			<Pressable accessibilityRole="button" accessibilityLabel={left?t("prevPhoto"):t("nextPhoto")}
+	function arrow(delta:-1|1){
+		const disabled=!pictures[index+delta];
+		return <Pressable accessibilityRole="button" accessibilityLabel={delta<0?t("prevPhoto"):t("nextPhoto")}
+			disabled={disabled} accessibilityState={{disabled}} focusable={!disabled}
 			onPress={()=>move(index+delta)}
 			style={{width:48,height:48,alignItems:"center",justifyContent:"center"}}>
-			<View pointerEvents="none" style={{width:26,height:26,borderRadius:13,alignItems:"center",justifyContent:"center",
-				backgroundColor:"rgba(18,22,30,0.66)"}}>
-				<Icon name={left?"ChevronLeft":"ChevronRight"} size={17} color="#fff"/>
-			</View>
-			</Pressable>
-		</Animated.View>;
+			{({pressed})=><View pointerEvents="none" style={{width:34,height:34,borderRadius:17,
+				alignItems:"center",justifyContent:"center",opacity:disabled ? 0.22 : 1}}>
+				<View style={{position:"absolute",width:34,height:34,borderRadius:17,
+					backgroundColor:disabled?"transparent":c.foreground,
+					borderWidth:1,borderColor:c.foreground,opacity:disabled ? 0.55 : pressed ? 0.26 : 0.14}}/>
+				<Icon name={delta<0?"ArrowLeft":"ArrowRight"} size={22} color={c.foreground}/>
+			</View>}
+		</Pressable>;
 	}
 	function slide(p:Picture,i:number){
-		const {scale,opacity,translateX}=resting?restingSlide(i,index,step,stride,sideScale):motion(i);
+		const {scale,opacity,translateX}=resting?restingSlide(i,index,step,strides[i],sideScale):motion(i);
 		return <Animated.View pointerEvents={index===i?"auto":"none"}
 			style={{width:center,height,transform:[{translateX},{scale}],justifyContent:"center",overflow:"hidden"}}>
-			{/* Native Markdown retains its measured image width across a pane resize. */}
-			<Animated.View key={width} style={{opacity,width:center*320/heights[i],alignSelf:"center",height:320,flexShrink:0,transform:[{scale:heights[i]/320}]}}>
+			<Animated.View style={{opacity,alignSelf:"center",flexShrink:0,...(web
+				?{width:center*320/heights[i],height:320,transform:[{scale:heights[i]/320}]}
+				:{width:center,height})}}>
 				{preview(p,show(p,i))}
 			</Animated.View>
 		</Animated.View>;
@@ -411,9 +415,10 @@ export function Gallery({pictures,theme,cwd,open,agent}:{agent:string;pictures:P
 			{!web&&edgeTarget(-1)}{!web&&edgeTarget(1)}
 		</Filmstrip>}
 		{selected&&<StripKeys agent={agent} move={delta=>move(index+delta)} release={release}/>}
-		<View style={{alignItems:"center",justifyContent:"center",minHeight:peek?32:48}}>
-			<Text style={{color:c.foregroundMuted,fontSize:13,fontVariant:["tabular-nums"]}}>{index+1} / {count}</Text>
+		<View style={{flexDirection:"row",alignItems:"center",justifyContent:"center",minHeight:48}}>
+			{arrow(-1)}
+			<Text style={{minWidth:74,textAlign:"center",color:c.foregroundMuted,fontSize:13,fontVariant:["tabular-nums"]}}>{index+1} / {count}</Text>
+			{arrow(1)}
 		</View>
-		{width>0&&arrow(-1)}{width>0&&arrow(1)}
 	</View>;
 }

@@ -136,3 +136,20 @@ test("short clips do not restore stale positions and small stalled streams recov
  assert.deepEqual(errors,["timeout"]);
  assert.equal(jobs.length,0);
 });
+
+test("restored sound and pause survive a source that is still attaching",()=>{
+ const code=player(60,true,50000000);
+ const at=code.indexOf("if(m.op==='restoreView')");
+ const restore=new Script("(function(m){"+code.slice(at,code.indexOf("const fn=calls.get(m.id)",at))+"})");
+ for(const [state,loaded] of [[{muted:false,playing:false,time:9},0],[{muted:false,playing:true,time:9},2]]){
+  let plays=0;
+  const v={readyState:loaded,muted:true,pause(){},play(){plays++;return Promise.resolve()}};
+  const ctx={v,started:true,playing:!state.playing,muted:true,position:0};
+  restore.runInNewContext(ctx)({op:"restoreView",data:state});
+  assert.equal(ctx.playing,state.playing);
+  assert.equal(ctx.muted,false);
+  assert.equal(v.muted,false);
+  assert.equal(plays,loaded?1:0);
+  assert.equal(loaded?v.currentTime:ctx.position,9);
+ }
+});

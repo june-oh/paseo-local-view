@@ -222,3 +222,105 @@ test("restoring a slide synchronizes its panel without replaying unrelated form 
 	restore(state);
 	assert.deepEqual(events, ["change"]);
 });
+
+test("UTF-16 reports and cascade layers keep their content",async()=>{
+	const file=join(site,"report.html");
+	writeFileSync(file,Buffer.from('\ufeff<style>@import "css/b.css" layer(base) supports(display:grid) print;</style><p>한글</p>',"utf16le"));
+	const s=session(),page=await buildPage(s,await readUrl(s,fileUrl(file),null));
+	assert.ok(page.html.includes("<p>한글</p>"));
+	assert.ok(page.html.includes("@layer base{@supports (display:grid){@media print{h1{color:red}}}}"));
+});
+test("hash links move in the page, add history and tell hash routers",()=>{
+	const text=bridge("http://localhost:1/","");
+	const code=text.slice(text.indexOf("function go(raw"),text.indexOf("try { Object.defineProperty(history, \"state\""));
+	const posts=[],events=[],scrolls=[];
+	const spot=name=>({scrollIntoView:()=>scrolls.push(name)});
+	const D={documentElement:spot("root"),getElementById:id=>id==="part"?spot(id):null,getElementsByName:()=>[]};
+	const W={dispatchEvent:e=>events.push(e.type)},history={};
+	class Evt{constructor(type,init){Object.assign(this,init,{type})}}
+	const run=new Function("here","W","D","history","post","isLocal","PopStateEvent","HashChangeEvent",
+		"function resolve(raw){return new URL(raw,here.href)}"+code+";return {go:go,url:function(){return here.href}}")
+		(new URL("http://localhost:1/a"),W,D,history,m=>posts.push(m),()=>true,Evt,Evt);
+	run.go("#");run.go("#top");run.go("#50%");run.go("#part");
+	assert.deepEqual(scrolls,["root","root","part"]);
+	assert.ok(posts.every(m=>m.op==="at"));
+	assert.deepEqual(events.slice(-2),["popstate","hashchange"]);
+	history.back();
+	assert.equal(run.url(),"http://localhost:1/a#50%");
+	run.go("#part",true);history.back();
+	assert.equal(run.url(),"http://localhost:1/a#top");
+	history.back();history.back();
+	assert.equal(posts.at(-1).op,"back");
+});
+// Paseo's frame has no allow-forms, so Chromium gives only a click or a keypress, never a submit event.
+function forms(){
+	const text=bridge("http://localhost:1/","");
+	const code=text.slice(text.indexOf("var submits = 0"),text.indexOf("// ---- pictures, media"));
+	const on={},went=[],timers=[];
+	const fire=(type,e)=>{for(const capture of [true,false])for(const [fn,c] of on[type]??[])if(!!c===capture)fn(e)};
+	class Form{
+		get elements(){return this.fields}
+		reportValidity(){return this.valid}
+		constructor(attrs,fields){Object.assign(this,{attrs,fields,valid:true,isConnected:true,box:null,seen:0});for(const f of fields)f.form=this}
+		hasAttribute(n){return n in this.attrs}
+		getAttribute(n){return this.attrs[n]??null}
+		querySelectorAll(){return this.fields}
+		closest(){return this.box}
+		dispatchEvent(e){this.seen++;e.target=this;this.onsubmit?.(e);fire("submit",e);return !e.defaultPrevented}
+	}
+	class Submit{constructor(type,init){Object.assign(this,init,{type,isTrusted:false,defaultPrevented:false})}preventDefault(){this.defaultPrevented=true}}
+	const W={HTMLFormElement:Form,addEventListener:(type,fn,c)=>(on[type]??=[]).push([fn,c])};
+	new Function("W","SubmitEvent","setTimeout","FormData","resolve","here","go","isLocal","report","post",code)
+		(W,Submit,fn=>timers.push(fn),class extends Array{constructor(f){super(...[]);for(const x of f.fields)if(x.name&&x.tagName==="INPUT")this.push([x.name,x.value])}append(...x){this.push(x)}},
+			raw=>new URL(raw,"http://localhost:1/a"),{href:"http://localhost:1/a"},u=>went.push(u),()=>true,assert.fail,()=>{});
+	const field=(tagName,type,attrs={})=>{const el={tagName,type,...attrs,getAttribute:n=>attrs[n]??null,closest:()=>el};return el};
+	const act=(type,el,more={})=>{const e={type,composedPath:()=>[el],defaultPrevented:false,...more};fire(type,e);more.then?.(e);timers.splice(0).forEach(f=>f())};
+	return {Form,field,act,fire,went};
+}
+test("a dialog form closes its dialog with the button's value in a frame without allow-forms",()=>{
+	const {Form,field,act}=forms();
+	for(const [attrs,want] of [[{value:"yes"},["yes"]],[{value:""},[""]],[{},[]]]){
+		const ok=field("BUTTON","submit",attrs),form=new Form({method:"dialog"},[ok]),closed=[];
+		form.box={open:true,close(...v){closed.push(v);this.open=false}};
+		act("click",ok);act("click",ok);
+		assert.deepEqual(closed,[want]);
+	}
+});
+test("other forms submit once, after validation and the page's handlers",()=>{
+	const {Form,field,act,fire,went}=forms();
+	const q=field("INPUT","search",{name:"q",value:"한 글"}),ok=field("BUTTON","submit",{name:"b",value:"1"});
+	const form=new Form({action:"/find"},[q,ok]),url="http://localhost:1/find?q=%ED%95%9C+%EA%B8%80&b=1";
+	act("click",ok);
+	assert.deepEqual(went.splice(0),[url]);
+	// With a button, Enter arrives as a click on it.
+	act("keypress",q,{key:"Enter"});
+	act("click",ok,{defaultPrevented:true});
+	act("click",field("BUTTON","button"));
+	form.valid=false;act("click",ok);
+	assert.equal(form.seen,1);
+	form.valid=true;form.onsubmit=e=>e.preventDefault();act("click",ok);
+	assert.equal(form.seen,2);
+	assert.deepEqual(went,[]);
+	form.onsubmit=null;
+	// WebKit sends its own event during the click.
+	act("click",ok,{then(){fire("submit",{isTrusted:true,target:form,submitter:ok,preventDefault(){}})}});
+	assert.deepEqual(went.splice(0),[url]);
+	const lone=new Form({},[field("INPUT","text",{name:"q",value:"x"})]);
+	act("keypress",lone.fields[0],{key:"Enter"});lone.requestSubmit();lone.submit();
+	assert.deepEqual(went.splice(0),Array(3).fill("http://localhost:1/a?q=x"));
+	assert.equal(lone.seen,2);
+	const pair=new Form({},[field("INPUT","text"),field("INPUT","text")]);
+	act("keypress",pair.fields[0],{key:"Enter"});
+	assert.equal(pair.seen,0);
+});
+test("a socket sends before it closes",async()=>{
+	const text=bridge("http://localhost:1/","");
+	const posts=[];
+	const Socket=new Function("post","setTimeout",
+		text.slice(text.indexOf("class Socket"),text.indexOf("class Source")).replace("extends Channel","")
+			.replace(/constructor\(.*/,"constructor(){this._id='l1';this.readyState=1}")+";return Socket")(m=>posts.push(m.op),()=>{});
+	const socket=new Socket();
+	socket.send("bye");socket.close();
+	await new Promise(done=>setImmediate(done));
+	assert.deepEqual(posts,["send","end"]);
+});

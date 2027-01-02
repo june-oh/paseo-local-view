@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { bridge, WHOLE } from "./bridge";
 import { SHIMS } from "./shims";
+import { decodePath } from "../shared/links";
 import { type Answer, mimeOf, readUrl, type Session } from "./source";
 
 const BUDGET = 3 * 1024 * 1024;
@@ -35,7 +36,7 @@ async function swap(text: string, pattern: RegExp, next: (m: RegExpMatchArray) =
 export async function buildPage(session: Session, answer: Answer) {
 	const url = answer.url;
 	const type = (answer.headers["content-type"] ?? mimeOf(new URL(url).pathname)).split(";")[0].trim().toLowerCase();
-	const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || new URL(url).host);
+	const name = decodePath(new URL(url).pathname.split("/").pop() || new URL(url).host);
 	// Two quick taps on a button are two taps, not a zoom. Two fingers still zoom, and the page's own styles come later.
 	const viewport = '<meta name="viewport" content="width=device-width,initial-scale=1">';
 	const head = (extra = "", responsive = false) => `${responsive ? "" : viewport}<script>${shutScript(bridge(url, extra))}</script><style>html{touch-action:manipulation}</style>`;
@@ -48,7 +49,9 @@ export async function buildPage(session: Session, answer: Answer) {
 		return { title: name, csp: none, html: `<html><head>${head()}<style>body{margin:0;padding:14px;background:#fff;color:#1c1c1e;font:13px/1.5 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap;word-break:break-word}</style></head><body><pre>${escape(text)}</pre></body></html>` };
 	}
 
-	const charset = /charset=["']?([\w-]+)/i.exec(answer.headers["content-type"] ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(answer.body.subarray(0, 2048).toString("latin1"))?.[1] ?? "utf-8";
+	// A byte order mark wins over any declared charset. Windows PowerShell writes UTF-16 reports.
+	const mark = answer.body.subarray(0, 2).toString("hex");
+	const charset = mark === "fffe" ? "utf-16le" : mark === "feff" ? "utf-16be" : /charset=["']?([\w-]+)/i.exec(answer.headers["content-type"] ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(answer.body.subarray(0, 2048).toString("latin1"))?.[1] ?? "utf-8";
 	let html: string;
 	try { html = new TextDecoder(charset).decode(answer.body); } catch { html = answer.body.toString("utf8"); }
 	// Keep script bodies opaque to document-level rewrites. JS strings may
@@ -89,7 +92,10 @@ export async function buildPage(session: Session, answer: Answer) {
 			const at = local(m[1], from), got = at && depth < 4 ? await load(at) : null;
 			if (!got) return m[0];
 			const inner = await css(got.body.toString("utf8"), got.url, depth + 1);
-			return m[2].trim() ? `@media ${m[2].trim()}{${inner}}` : inner;
+			const [, , layer, supports, media] = /^(layer(?:\(([^)]*)\)|(?=\s|$)))?\s*(?:supports\(((?:[^()]|\([^()]*\))*)\))?\s*([\s\S]*)$/i.exec(m[2].trim())!;
+			let out = media ? `@media ${media}{${inner}}` : inner;
+			if (supports) out = `@supports (${supports}){${out}}`;
+			return /^layer\b/i.test(m[2].trim()) ? `@layer ${layer ?? ""}{${out}}` : out;
 		});
 		return swap(text, /url\(\s*(?:"([^"]+)"|'([^']+)'|([^"')\s]+))\s*\)/gi, async m => {
 			const raw = m[1] ?? m[2] ?? m[3];

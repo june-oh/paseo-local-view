@@ -260,6 +260,7 @@ async function run(start,whole=false){
 function fallback(cause){
  if(fullFile)return;
  timing(cause);
+ if(ready){playing=!v.paused&&!v.ended;muted=v.muted}
  clearTimeout(watchdog);
  position=v.currentTime||position;fullFile=true;ready=false;sb=null;ms=null;
  if(objectMode){v.srcObject=null;objectMode=false;v.removeAttribute('data-stream');v.load()}
@@ -448,7 +449,11 @@ window.addEventListener('message',e=>{
   return;
  }
  if(m.op==='captureView'){send('viewState',{time:v.currentTime,playing:!v.paused,muted:v.muted});return}
- if(m.op==='restoreView'){if(!started)begin(m.data);else{v.muted=m.data.muted;if(!m.data.playing)v.pause();if(v.readyState)v.currentTime=m.data.time;else position=m.data.time}return}
+ if(m.op==='restoreView'){if(!started)begin(m.data);else{
+  // The source may still be attaching. It reads these two when it does.
+  playing=!!m.data.playing;muted=v.muted=!!m.data.muted;
+  if(!playing)v.pause();else if(v.readyState)v.play().catch(()=>{});
+  if(v.readyState)v.currentTime=m.data.time;else position=m.data.time}return}
  const fn=calls.get(m.id);if(fn){calls.delete(m.id);fn(m)}
 });
 let lastSaved=-1;

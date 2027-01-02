@@ -14,6 +14,7 @@ import { AUDIO, FILE_HOST, HTML, IMAGE, PDF, VIDEO } from "../shared/links";
 import { lastPosition, rememberPosition } from "./positions";
 import { pdfFind, live, liveSend, more, openPage, pageFetch, videoPart, videoTiming } from "../shared/rpc";
 import { useLabels } from "./i18n";
+import { isFile, reopens } from "./reload";
 
 type Theme = PluginScreenProps["theme"];
 type Page = { office?: boolean; photo?: boolean; pdf?: boolean; video?: boolean; key: number; session: string; url: string; title: string; html: string; csp: { resourceDomains: string[]; connectDomains: string[] } };
@@ -94,6 +95,9 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 	const turn = useRef(0);
 	const session = useRef<string | undefined>(undefined);
 	const current = useRef(target);
+	// The made-up address of the file this viewer was asked to open.
+	const opened = useRef<string | undefined>(undefined);
+	const sending = useRef<Promise<unknown>>(Promise.resolve());
 
 	const hangUp = useCallback(() => { for (const handle of channels.current.values()) handle(); channels.current.clear(); }, []);
 	const load = useCallback(async (to: string, step: "new" | "replace" | "back" = "replace", form?: { type: string; body: string }) => {
@@ -120,13 +124,17 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 				void job.catch(()=>{if(recent.current.get(url)===job)recent.current.delete(url)});
 			}
 			session.current = got.session; current.current = got.url;
+			if (to === target) opened.current = got.url;
 			setErrors([]); setListing(false); setAddress(got.url);
 			if (step === "new") setTrail(old => [...old, from]);
 			if (step === "back") setTrail(old => old.slice(0, -1));
 			setShade(1);
 			setPage({ office: got.office, photo: got.photo, pdf: got.pdf, video: got.video, key: mine, session: got.session, url: got.url, title: got.title, html:got.photo||got.video||got.pdf||got.office?frameEscape(html):html, csp: got.csp });
 		} catch (error) {
-			if (mine === turn.current) setFailure(error instanceof Error ? error.message : String(error));
+			if (mine !== turn.current) return;
+			// Keep the way back from a link that does not open.
+			if (step === "new") setTrail(old => [...old, from]);
+			setFailure(error instanceof Error ? error.message : String(error));
 		} finally {
 			if (mine === turn.current) setBusy(false);
 		}
@@ -156,6 +164,11 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 		frame.current?.postMessage({ localView: 1, op: "captureView" });
 	};
 	useEffect(() => () => { pending.current = null; restore.current = null; }, []);
+	const reload = () => {
+		if (!reopens(address, opened.current, !!failure)) return void load(address);
+		session.current = undefined;
+		void load(target);
+	};
 	const back = () => { const to = trail.at(-1); if (to) void load(to, "back"); };
 	// Android's back gesture first walks back through the pages, then leaves the viewer.
 	useEffect(() => {
@@ -349,10 +362,23 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 			case "back": return back();
 			case "outside": return void Linking.openURL(m.data).catch(() => {});
 			case "error": return setErrors(old => old.length < 50 && !old.includes(m.data) ? [...old, m.data] : old);
-			case "send": return void send({ session: page.session, ...m.data }).catch(() => {});
-			case "end": channels.current.get(m.id!)?.(); channels.current.delete(m.id!); return;
+			case "send": sending.current = send({ session: page.session, ...m.data }).catch(() => {}); return;
+			case "end": {
+				const handle = channels.current.get(m.id!);
+				channels.current.delete(m.id!);
+				// The last message goes out before its socket closes.
+				if (handle) void sending.current.then(() => handle());
+				return;
+			}
 			case "live": {
-				const event = (event: object) => reply({ op: "live", event });
+				const event = (event: { type: string; [key: string]: unknown }) => {
+					reply({ op: "live", event });
+					if (event.type !== "close") return;
+					// A page that reconnects must not leave one subscription behind per try.
+					const handle = channels.current.get(m.id!);
+					channels.current.delete(m.id!);
+					handle?.();
+				};
 				const handle = subscribe(live, { session: page.session, ...m.data }, event, { onClosed: () => event({ type: "close", code: 1006 }) });
 				handle.ready.catch(() => { event({ type: "error" }); event({ type: "close", code: 1006 }); });
 				channels.current.set(m.id!, handle);
@@ -368,7 +394,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 	const videoSheet = !!page && mountedVideo === page.key && !failure;
 	const photoBackground = !exit?.overlay ? "#050506" : media ? "transparent" : `rgba(5,5,6,${shade})`;
 
-	const failedPath = missingPath ?? (address.startsWith("https://"+FILE_HOST+"/") ? shown(address) :
+	const failedPath = missingPath ?? (isFile(address) ? shown(address) :
 		/^https?:/i.test(address) ? null : address);
 	const content = (
 		<View style={{ flex: 1, minHeight: 0, backgroundColor: !failure && (page?.photo || videoSheet) ? photoBackground : page && !failure ? "#fff" : colors.surface0 }}>
@@ -383,7 +409,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 						<Text style={{color:colors.foreground,fontWeight:"600"}}>{t(copyLabel)}</Text>
 					</Pressable>
 				</View>}
-				<Pressable accessibilityRole="button" onPress={() => void load(address)} style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 10, justifyContent: "center", backgroundColor: colors.surface2 }}>
+				<Pressable accessibilityRole="button" onPress={reload} style={{ minHeight: 44, paddingHorizontal: 20, borderRadius: 10, justifyContent: "center", backgroundColor: colors.surface2 }}>
 					<Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>{t("retry")}</Text>
 				</Pressable>
 			</ScrollView> : page ? <HtmlFrame key={page.key} ref={frame} html={page.html} csp={page.csp} fill scrollEnabled={Platform.OS==="ios" || (!page.photo && !page.video)} onMessage={onMessage} />
@@ -453,7 +479,7 @@ function PageView({ target, agentId, theme, subscribe, exit, archivePhoto, chatA
 					style={{ flexShrink: 0, minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}>
 					<Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "600", color: colors.foreground }}>{t("full")}</Text>
 				</Pressable>}
-			{busy ? <View style={{ width: 44, alignItems: "center" }}><ActivityIndicator size="small" color={colors.foregroundMuted} /></View> : tool("RotateCw", t("reload"), () => void load(address))}
+			{busy ? <View style={{ width: 44, alignItems: "center" }}><ActivityIndicator size="small" color={colors.foregroundMuted} /></View> : tool("RotateCw", t("reload"), reload)}
 		</View>
 		{listing && <ScrollView style={{ maxHeight: 180, flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border }} contentContainerStyle={{ padding: 12, gap: 8 }}>
 			{errors.map(text => <Text key={text} selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 18 }}>{text}</Text>)}

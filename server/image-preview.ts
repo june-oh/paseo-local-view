@@ -11,13 +11,14 @@ const render = `
 import sys, warnings
 from PIL import Image, ImageOps
 heif = sys.argv[2] == "heif"
+preview = sys.argv[2] == "preview"
 if heif:
     import pillow_heif
     pillow_heif.register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 80000000
 warnings.simplefilter("error", Image.DecompressionBombWarning)
-with Image.open(sys.argv[1], formats=["HEIF" if heif else "TIFF"]) as im:
-    im.thumbnail((3072, 3072), Image.Resampling.LANCZOS)
+with Image.open(sys.argv[1], formats=["PNG","GIF","JPEG","WEBP"] if preview else ["HEIF" if heif else "TIFF"]) as im:
+    im.thumbnail((1200,1200) if preview else (3072,3072), Image.Resampling.LANCZOS)
     frame = ImageOps.exif_transpose(im)
     if "A" in frame.getbands():
         frame = frame.convert("RGBA")
@@ -33,13 +34,15 @@ export async function imagePreview(file: string, bytes: number) {
 	if (bytes > 256 * 1024 * 1024) throw Error("256 MiB");
 	if (active >= 3) throw Error("Image decoder busy. Try again.");
 	active++;
+	const preview = /\.(png|gif|jpe?g|webp)$/i.test(file);
 	const heif = /\.hei[cf]$/i.test(file);
 	try {
 		// -P keeps the working directory out of the module search path.
 		const { stdout } = await execute(process.platform === "win32" ? "python" : "python3",
-			["-E", "-P", "-c", render, file, heif ? "heif" : "tiff"], options);
+			["-E", "-P", "-c", render, file, preview ? "preview" : heif ? "heif" : "tiff"], options);
 		return { type: stdout[0] === 137 ? "image/png" : "image/jpeg", data: stdout };
 	} catch {
+		if(preview)throw Error("Cannot generate thumbnail");
 		try {
 			const { stdout } = await execute("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file",
 				"-threads", "2", "-max_pixels", "80000000", "-f", heif ? "mov" : "tiff_pipe", "-i", file,

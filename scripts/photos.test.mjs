@@ -191,15 +191,63 @@ test("the selected small original rides with the gallery and large files stay la
  assert.equal(await firstPhoto(session,files[0],group.prefix+0),undefined);
  assert.equal(await firstPhoto(session,files[1],group.prefix+2),undefined);
 });
-test("native slide fits original pixels before scaling the surrounding strip",async()=>{
+test("gallery uses oriented dimensions before the first render",async()=>{
  const {previewRatio}=await import("../server/photos.ts");
  const {fitPreview}=await import("../client/gallery-runs.ts");
- const png=Buffer.alloc(24);png.writeUInt32BE(1920,16);png.writeUInt32BE(1080,20);
- const gif=Buffer.alloc(10);gif.writeUInt16LE(768,6);gif.writeUInt16LE(432,8);
- for(const ratio of [previewRatio("image/png",png),previewRatio("image/gif",gif)]){
-  assert.equal(ratio,16/9);
-  assert.deepEqual(fitPreview(236,320,ratio),{width:236,height:132.75});
+ const cases=[
+  ["89504e470d0a1a0a0000000d494844520000078000000438",16/9],
+  ["4749463839610003b001",16/9],
+  ["ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffc000110801900320",.5],
+  ["52494646ee0d00005745425056503820e20d00007085009d012ae8039001",2.5],
+ ];
+ for(const [header,expected] of cases){
+  const ratio=previewRatio(Buffer.from(header,"hex"));
+  assert.equal(ratio,expected);
+  for(const w of [236,514,236]){
+   const size=fitPreview(w,320,ratio);
+   assert.ok(size.width<=w&&size.height<=320);
+   assert.ok(Math.abs(size.width/size.height-ratio)<1e-6);
+  }
  }
- assert.deepEqual(fitPreview(236,320,.45),{width:144,height:320});
- assert.equal(previewRatio("image/png",Buffer.alloc(24)),undefined);
+ assert.throws(()=>previewRatio(Buffer.alloc(24)));
+});
+test("gallery shares pending reads and preserves dimensions across remounts",async()=>{
+ const {previewCache}=await import("../client/preview-cache.ts");
+ let reads=0,offline=false;
+ const cache=previewCache(async i=>{
+  if(offline)throw Error("offline");
+  reads++;
+  return {uri:i,ratio:Number(i)};
+ },6);
+ const get=cache.get;
+ await Promise.all([get("1"),get("1")]);
+ for(const id of "123456543212345654321")assert.equal((await get(id)).ratio,Number(id));
+ assert.equal(reads,6);
+ await get("7");
+ assert.equal(cache.peek("6"),undefined);
+ const fresh=await get("6");
+ assert.equal(reads,8);
+ cache.drop("6",{...fresh});
+ assert.equal(cache.peek("6"),fresh);
+ cache.drop("6",fresh);
+ offline=true;
+ await assert.rejects(get("6"));
+ offline=false;
+ assert.equal((await get("6")).ratio,6);
+});
+test("every waiting preview rejects invalid dimensions and a retry still works",async()=>{
+ const {previewCache}=await import("../client/preview-cache.ts");
+ let ratio=0,reads=0;
+ const cache=previewCache(async()=>{reads++;return {ratio,uri:"x"}});
+ const both=()=>Promise.allSettled([cache.get("a"),cache.get("a")]);
+ for(const bad of [0,NaN,Infinity,-1]){
+  ratio=bad;
+  assert.deepEqual((await both()).map(r=>r.status),["rejected","rejected"]);
+  assert.equal(cache.peek("a"),undefined);
+ }
+ assert.equal(reads,4);
+ ratio=2;
+ assert.deepEqual((await both()).map(r=>r.value?.ratio),[2,2]);
+ assert.equal(reads,5);
+ assert.equal(cache.peek("a").ratio,2);
 });

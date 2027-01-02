@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -78,7 +78,7 @@ export default function contribute(server: PluginServerContext) {
 	server.handle(documentInfo,async ({path,agentId},{paseo})=>inspectDocument(path,await folderOf(paseo,agentId)));
 	server.handle(galleryImage,async ({path})=>{
 		const {mime,data}=await galleryStill(path);
-		return {mime,ratio:previewRatio(mime,data),...cut(data.toString("base64"))};
+		return {mime,ratio:previewRatio(data),...cut(data.toString("base64"))};
 	});
 	server.handle(markdownAsset,async input=>{
 		const {path,mime,data}=await markdownFile(input);
@@ -115,7 +115,10 @@ export default function contribute(server: PluginServerContext) {
 			address = target;
 		} else {
 			const cwd = await folderOf(paseo, agentId);
-			const path = cleanPath(target.replace(/[?#].*$/, ""));
+			// "#" and "?" may belong to the file name. Only an existing file settles that.
+			const whole = cleanPath(target), plain = cleanPath(target.replace(/[?#].*$/, ""));
+			const named = whole !== null && whole !== plain && await stat(resolvePath(whole, cwd)).then(info => info.isFile(), () => false);
+			const path = named ? whole : plain;
 			if (!path) throw new Error("Only pages on this computer open here.");
 			const video = VIDEO.test(path) || AUDIO.test(path), pdf = PDF.test(path);
 			if (!OFFICE.test(path) && !HTML.test(path) && !IMAGE.test(path) && !video && !pdf) throw new Error("Choose HTML, an Office document, a PDF, an image, audio or a video.");
@@ -135,11 +138,13 @@ export default function contribute(server: PluginServerContext) {
 				const photos: Session = { id, roots: [], home: null, cookies: new Map(), blocked, used: Date.now() };
 				let selection;
 				if(chatAlbum && chatAlbum.index<chatAlbum.paths.length){
-					const files=chatAlbum.paths.map(raw=>{
+					// The album refuses links. Only settle how Windows spells the same path, such as the drive letter's case.
+					const files=await Promise.all(chatAlbum.paths.map(async raw=>{
 						const name=cleanPath(raw);
 						if(!name||!IMAGE.test(name))throw Error("Invalid picture.");
-						return resolvePath(name,cwd);
-					});
+						const file=resolvePath(name,cwd),at=await realpath(file).catch(()=>file);
+						return process.platform==="win32"&&at.toLowerCase()===file.toLowerCase()?at:file;
+					}));
 					files[chatAlbum.index]=real;
 					selection=selectedAlbum(photos,files,chatAlbum.index);
 				}
@@ -184,7 +189,7 @@ export default function contribute(server: PluginServerContext) {
 			const home = dirname(real);
 			const root = cwd ? await realpath(cwd).catch(() => null) : null;
 			session = { id: randomUUID(), roots: root ? [home, root] : [home], home, cookies: new Map(), blocked, used: Date.now() };
-			address = fileUrl(real);
+			address = fileUrl(real) + (named ? "" : /#.*$/.exec(target)?.[0] ?? "");
 		}
 		session ??= { id: randomUUID(), roots: [], home: null, cookies: new Map(), blocked, used: Date.now() };
 		session.used = Date.now();

@@ -1,4 +1,5 @@
 import { repairMissingLink } from "./repair";
+import { decodePath } from "../shared/links";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, relative, resolve, sep } from "node:path";
 
@@ -11,7 +12,7 @@ export async function markdownFile({document,target,image}:{document:string;targ
 	const doc=await realpath(document);
 	if(!/\.(md|markdown)$/i.test(doc)||!(await stat(doc)).isFile()) throw Error("Invalid Markdown document");
 	const base=dirname(doc);
-	const name=decodeURIComponent(target.split(/[?#]/)[0]).replaceAll("\\","/");
+	const name=decodePath(target.split(/[?#]/)[0]).replaceAll("\\","/");
 	if(!name || /^\/\//.test(name)||/[\0-\x1f]/.test(name)||name.replace(/^[A-Za-z]:\//,"").includes(":")) throw Error("Invalid link");
 	function check(file:string){
 		const parts=relative(base,file).split(sep);

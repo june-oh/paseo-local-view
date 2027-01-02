@@ -88,11 +88,17 @@ test("one release moves at most one slot and never bounces off the end",async()=
  for(const [home,count,travel,to] of [[0,2,800,1],[1,3,-800,0],[1,3,800,2],[1,3,24,1],[0,2,-800,0],[1,2,800,1]])
   assert.equal(galleryTarget(home,count,184,travel),to);
 });
-test("a portrait neighbor remains visible on a tablet without extending swipe travel",async()=>{
- const {galleryLayout}=await import("../client/gallery-runs.ts");
- for(const width of [420,450,550,720,820,1024,1200]){
-  const {stride,sideScale,height,interval}=galleryLayout(width);
-  assert.ok(width/2-stride+height*.45*sideScale/2>=47.99);
+test("wide mobile photos leave a visible sliver of portrait and landscape neighbours",async()=>{
+ const {galleryLayout,slideStride}=await import("../client/gallery-runs.ts");
+ for(const width of [320,337,362,390,420,450,550,720,820,1024,1200]){
+  const layout=galleryLayout(width);
+  const {center,sideScale,height,interval,gap}=layout;
+  if(width>=362&&width<=550)assert.ok(center>=.90*width);
+  for(const ratio of [.45,.75,1,16/9]){
+   const edge=slideStride(layout,height,ratio)-Math.min(center,height*ratio)*sideScale/2;
+   assert.ok(Math.abs(edge-center/2-gap)<1e-6);
+   assert.ok(width/2-edge>=12.99);
+  }
   assert.ok(interval<=184 && Number.isInteger(interval));
  }
 });
@@ -101,7 +107,7 @@ test("neighbor grows continuously without changing the gap or jumping at the mid
  for(const w of [184,239,240,290,337,390,740,1100]){
   const {height,center,peek,sideScale,gap,stride}=galleryLayout(w);
   assert.ok(height<=320 && center+2*peek<=w);
-  if(w>=240)assert.ok(peek>=44 && gap===8 && sideScale<1);
+  if(w>=240)assert.ok(peek>=18 && gap===5 && sideScale<1);
   for(let i=0;i<=100;i++){
    const t=i/100, outgoing=1-t*(1-sideScale), incoming=sideScale+t*(1-sideScale);
    assert.ok(Math.abs(stride-center*(outgoing+incoming)/2-gap)<1e-6);
@@ -110,20 +116,88 @@ test("neighbor grows continuously without changing the gap or jumping at the mid
 });
 
 test("desktop previews expand wide photos but keep portraits at host height",async()=>{
- const {desktopGutter,desktopHeight,galleryLayout}=await import("../client/gallery-runs.ts");
- assert.equal(desktopGutter(783,671,320,3/4),271.5);
- assert.equal(desktopGutter(783,671,377,16/9),(783-377*16/9)/2);
- assert.equal(desktopGutter(783,671,378,16/9),56);
- assert.equal(desktopGutter(783,671,320,0),56);
+ const {galleryGutter,desktopHeight,galleryLayout}=await import("../client/gallery-runs.ts");
+ assert.equal(galleryGutter(390,354,320,.5),115);
+ assert.equal(galleryGutter(390,354,320,16/9),18);
+ assert.equal(galleryGutter(783,671,320,3/4),271.5);
+ assert.equal(galleryGutter(783,671,377,16/9),(783-377*16/9)/2);
+ assert.equal(galleryGutter(783,671,378,16/9),56);
+ assert.equal(galleryGutter(783,671,320,0),56);
  const {center}=galleryLayout(783,true);
- assert.equal(center,671);
- assert.equal(galleryLayout(1000,true).center,888);
- assert.equal(galleryLayout(600,true).peek,56);
- assert.equal(desktopHeight(center,16/9),377);
+ assert.equal(center,735);
+ assert.equal(galleryLayout(1000,true).center,952);
+ assert.equal(galleryLayout(600,true).peek,24);
+ assert.equal(desktopHeight(center,16/9),413);
  assert.equal(desktopHeight(783,1200/630,true),411);
  assert.equal(desktopHeight(783,3/4,true),320);
  assert.equal(desktopHeight(center,3/4),320);
- assert.equal(desktopHeight(center,4/3),503);
+ assert.equal(desktopHeight(center,4/3),520);
  assert.equal(desktopHeight(1000,4/3,true),600);
- assert.equal(galleryLayout(337).center,236);
+ assert.equal(galleryLayout(337).center,301);
+});
+
+test("mouse paging tracks displacement, cancels, limits flings and preserves clicks",async()=>{
+ const {mousePaging}=await import("../client/mouse-paging.ts");
+ const win=Object.assign(new EventTarget(),{matchMedia:()=>({matches:false})});
+ const node=Object.assign(new EventTarget(),{ownerDocument:{defaultView:win},style:{scrollSnapType:"x mandatory"},
+  scrollLeft:400,setPointerCapture(){},hasPointerCapture:()=>false});
+ const off=mousePaging(node,400,4,x=>node.scrollLeft=x);
+ function send(type,x,props={}){
+  const event=Object.assign(new Event(type,{cancelable:true}),{pointerId:1,isPrimary:true,pointerType:"mouse",button:0,buttons:1,clientX:x,clientY:0,detail:1,...props});
+  return (["pointermove","pointerup","pointercancel","blur"].includes(type)?win:node).dispatchEvent(event);
+ }
+ send("pointerdown",200);send("pointermove",130);
+ assert.equal(node.scrollLeft,470);
+ send("pointercancel",130);
+ assert.equal(node.scrollLeft,400);
+ assert.equal(node.style.scrollSnapType,"x mandatory");
+ send("pointerdown",200);send("pointermove",-700);send("pointerup",-700);
+ assert.equal(node.scrollLeft,800);
+ assert.equal(send("click",0),false);
+ send("pointerdown",100);send("pointermove",102);send("pointerup",102);
+ assert.equal(send("click",102),true);
+ send("pointerdown",100);send("pointermove",160);send("pointerup",160);
+ assert.equal(node.scrollLeft,400);
+ send("pointerdown",100,{pointerType:"touch"});send("pointermove",190);
+ assert.equal(node.scrollLeft,400);
+ off();
+});
+
+test("Shift wheel groups a burst, reverses immediately and leaves ordinary scrolling alone",async()=>{
+ const {mousePaging}=await import("../client/mouse-paging.ts");
+ const win=Object.assign(new EventTarget(),{matchMedia:()=>({matches:false})});
+ const node=Object.assign(new EventTarget(),{ownerDocument:{defaultView:win},style:{},scrollLeft:0});
+ const calls=[];
+ const off=mousePaging(node,400,3,(x,animated)=>{calls.push([x,animated]);node.scrollLeft=x});
+ function wheel(time,dx,dy,props={}){
+  const event=Object.assign(new Event("wheel",{cancelable:true}),{shiftKey:true,deltaX:dx,deltaY:dy,...props});
+  Object.defineProperty(event,"timeStamp",{value:time});
+  return node.dispatchEvent(event);
+ }
+ assert.equal(wheel(0,0,120,{shiftKey:false}),true);
+ assert.equal(wheel(5,0,120,{ctrlKey:true}),true);
+ assert.equal(wheel(10,0,120),false);
+ for(let time=20;time<=180;time+=20)wheel(time,120,0);
+ wheel(200,0,-120);
+ wheel(450,120,0);wheel(800,120,0);wheel(1200,120,0);
+ assert.deepEqual(calls,[[400,true],[0,true],[400,true],[800,true]]);
+ off();
+ assert.equal(wheel(1500,0,-120),true);
+});
+
+test("an interrupted smooth scroll does not skip the next photo",async()=>{
+ const {mousePaging}=await import("../client/mouse-paging.ts");
+ const win=Object.assign(new EventTarget(),{matchMedia:()=>({matches:false})});
+ const node=Object.assign(new EventTarget(),{ownerDocument:{defaultView:win},style:{},scrollLeft:0});
+ const calls=[];
+ const off=mousePaging(node,400,3,x=>calls.push(x));
+ for(const time of [10,700]){
+  const e=Object.assign(new Event("wheel",{cancelable:true}),{shiftKey:true,deltaX:0,deltaY:120});
+  Object.defineProperty(e,"timeStamp",{value:time});
+  node.dispatchEvent(e);
+  node.scrollLeft=80;
+  node.dispatchEvent(new Event("scrollend"));
+ }
+ off();
+ assert.deepEqual(calls,[400,400]);
 });

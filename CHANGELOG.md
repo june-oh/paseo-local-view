@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.1
+
+### 한국어
+
+- 사진을 앞뒤로 넘길 때 비율이 달라지던 문제를 고쳤습니다. 가로 사진을 더 넓게 보여 주고 이동 버튼을 사진 아래에 모았습니다. PC에서는 마우스로 끌거나 Shift 키를 누른 채 휠을 굴려 사진을 넘길 수 있습니다.
+- HTML 페이지에서 폼 제출과 대화상자 확인 버튼이 작동하지 않던 문제를 고쳤습니다. 같은 페이지 안의 링크를 따라갈 때 화면을 다시 불러오지 않습니다. WebSocket 연결을 닫기 전에 마지막 메시지를 보냅니다.
+- 로컬 파일을 새로고침할 때 원래 경로에서 다시 엽니다. 파일명에 #이나 %가 있거나 Windows 드라이브 문자의 대소문자가 달라도 파일을 찾습니다.
+- 동영상 플레이어가 다시 열릴 때 재생 상태와 음소거 설정을 복원합니다.
+- Markdown 표 안의 줄바꿈, 스프레드시트로 복사한 숫자의 부호, 파일 앞에 바이트 순서 표시가 있는 JSON의 처리 오류를 고쳤습니다.
+
+### English
+
+- Keep photos in proportion when you swipe back and forth. Give wide photos more room and keep both navigation arrows below the gallery. Drag or use Shift and the mouse wheel on desktop.
+- Fix HTML form submission, dialog buttons and links within a page. Keep the last WebSocket message when a page closes the connection.
+- Reopen local files on refresh. Handle file names with # or % and Windows paths with different drive letter case.
+- Restore playback and mute settings when the video player remounts.
+- Fix line breaks in Markdown tables, signed numbers in spreadsheet copies and JSON files with a byte order mark.
+
 ## 0.4.0
 
 ### 한국어

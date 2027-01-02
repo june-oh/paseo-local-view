@@ -11,7 +11,7 @@ import { request as httpsRequest } from "node:https";
 import { homedir } from "node:os";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
-import { loopback } from "../shared/links";
+import { decodePath, loopback } from "../shared/links";
 
 export const FILE_ORIGIN = "http://local.file";
 const MAX_BYTES = 24 * 1024 * 1024;
@@ -63,7 +63,7 @@ export function inside(root: string, path: string) {
 }
 
 async function readLocal(session: Session, url: URL): Promise<Answer> {
-	const name = decodeURIComponent(url.pathname).slice(1);
+	const name = decodePath(url.pathname).slice(1);
 	const tries = [process.platform === "win32" ? /^[A-Za-z]:\//.test(name) ? name : null : "/" + name, session.home && join(session.home, name)];
 	const answer = (status: number, statusText: string, body = Buffer.alloc(0), type = "text/plain"): Answer => ({ status, statusText, url: url.href, headers: { "content-type": type }, body });
 	for (const candidate of tries) {
@@ -145,7 +145,7 @@ export async function readUrl(session: Session, raw: string, from: string | null
 		const sent = { ...headers, ...(cookie && !cross ? { cookie } : {}), ...(from && origin !== FILE_ORIGIN ? { referer: from } : {}),
 			...(cross || method !== "GET" && method !== "HEAD" ? { origin: !origin || origin === FILE_ORIGIN ? "null" : origin } : {}) };
 		const name = url.hostname.replace(/^\[|\]$/g, "");
-		const first = /^(?:::1?)$/.test(name) ? "::1" : "127.0.0.1";
+		const first = /^(?:::1?)$/.test(name) ? "::1" : /^127\./.test(name) ? name : "127.0.0.1";
 		const got = await send(url, first, method, sent, body).catch((error: NodeJS.ErrnoException) => {
 			if (error.code !== "ECONNREFUSED" && error.code !== "EADDRNOTAVAIL") throw error;
 			return send(url, first === "::1" ? "127.0.0.1" : "::1", method, sent, body).catch(() => { throw new Error("Nothing answers at " + url.host + ". Is the server running?"); });

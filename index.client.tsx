@@ -6,7 +6,7 @@ import { repairLink } from "./shared/rpc";
 import { useRpc, useAgent, useWorkspaceLayout, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
 import { Platform, Modal, View as NativeView } from "react-native";
-import { Gallery, useGallery } from "./client/gallery";
+import { Gallery, useGallery, usePreviewLoader } from "./client/gallery";
 import { imageOnly, runs } from "./client/gallery-runs";
 import { photoParts, repairFileLinks } from "./client/inline-photo";
 import { chatParts } from "./client/chat-markdown";
@@ -66,6 +66,7 @@ export default function contribute(client: PluginClientContext) {
 		// GenUI owns mixed replies. Offer only their Markdown image runs,
 		// scoped to this mounted chat and its gallery preference.
 		const pref=useSettings(preferences);
+		const loadPreview=usePreviewLoader();
 		const grouped=pref.status==="ready" && pref.values.gallery;
 		const cwd=useAgent(agentId,a=>a.cwd);
 		const workspace = useAgent(agentId, a => a.workspaceId);
@@ -147,13 +148,13 @@ export default function contribute(client: PluginClientContext) {
 				if(!rows.some(row=>typeof row!=="string"&&row.length>1))return null;
 				return <NativeView style={{gap:8}}>{rows.map((row,i)=>typeof row==="string"||row.length===1?
 					<NativeView key={i}>{markdown(typeof row==="string"?row:row[0].markdown)}</NativeView>:
-					<Gallery key={i} agent={agentId} pictures={row} theme={theme} cwd={cwd}
+					<Gallery loadPreview={loadPreview} key={i} agent={agentId} pictures={row} theme={theme} cwd={cwd}
 						open={(path,album)=>hosts.get(agentId)?.(path,album)}/>)}</NativeView>;
 			};
 			shared[key]=render;
 			notify();
 			return ()=>{if(shared[key]===render){delete shared[key];notify();}};
-		},[agentId,cwd,grouped]);
+		},[agentId,cwd,grouped,loadPreview]);
 		if (!file) return null;
 		const content = <Viewer {...props} chatAlbum={file.album} params={{ u: file.path, a: agentId }} subscribe={client.subscribe.bind(client)}
 			exit={{ overlay: true, shown: () => true, go: () => setFile(undefined),
@@ -250,6 +251,7 @@ export default function contribute(client: PluginClientContext) {
 				const sections = useMemo(() => Platform.OS==="web" ? undefined : chatParts(text), [text]);
 				const settings=useSettings(preferences);
 				const enabled=settings.status!=="ready"||settings.values.gallery;
+				const loadPreview=usePreviewLoader();
 				const group = useGallery(agentId, timestamp.getTime(), item.data.messageId, enabled?text:"");
 				const cwd = useAgent(agentId, a=>a.cwd);
 				const open = (path:string,album?:Selection) => {
@@ -257,14 +259,14 @@ export default function contribute(client: PluginClientContext) {
 					if(show) show(path,album);
 					else client.openScreen({screenId:"view",params:{a:agentId,u:path}});
 				};
-				if(group) return group.length ? <Gallery agent={agentId} pictures={group} open={open} theme={theme} cwd={cwd}/> : null;
+				if(group) return group.length ? <Gallery loadPreview={loadPreview} agent={agentId} pictures={group} open={open} theme={theme} cwd={cwd}/> : null;
 				const render = (value:string) => {
 					const parts=photoParts(value,true);
 					if(!parts)return <ChatDocument theme={theme} text={value}/>;
 					return <NativeView style={{gap:8}}>
 						{runs(parts,enabled).map((part,i)=>typeof part==="string"?
 							<ChatDocument key={i} theme={theme} text={part}/> :
-							<Gallery agent={agentId} key={enabled?"g"+i:"s"+i} pictures={part} open={open} theme={theme} cwd={cwd}/>)}
+							<Gallery loadPreview={loadPreview} agent={agentId} key={enabled?"g"+i:"s"+i} pictures={part} open={open} theme={theme} cwd={cwd}/>)}
 					</NativeView>;
 				};
 				if (!sections) return render(text);

@@ -16,6 +16,8 @@ Tap **Copy image** above a Markdown table in chat and paste it into a message. T
 
 Consecutive screenshots share one row. Tap the edge of the next photo or swipe across the gallery. Tap the center photo to open it. On iPad, swipe with two fingers on the trackpad or use the arrow keys to browse. When you zoom in, a swipe pans the photo.
 
+Use the arrows below the photo to move one image at a time. At either end, the arrow for that direction dims. On a computer, drag the photo or hold Shift and scroll the mouse wheel.
+
 To stack photos vertically, turn off **Group photos in a gallery** in Lobi settings. Each device remembers its own choice. If another plugin renders the reply, photos may appear separately.
 
 **Read long replies and documents**

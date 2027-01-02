@@ -189,7 +189,7 @@ class Socket extends Channel {
 			return new Response(d).arrayBuffer().then(function (b) { post({ op: "send", data: { id: id, data: base64(new Uint8Array(b)), binary: true } }); });
 		});
 	}
-	close(code, reason) { if (this.readyState > 1) return; this.readyState = 2; post({ op: "end", id: this._id }); var self = this; setTimeout(function () { self._on({ type: "close", code: code || 1000, data: reason }); }); }
+	close(code, reason) { if (this.readyState > 1) return; this.readyState = 2; var self = this; this._q = (this._q || Promise.resolve()).then(function () { post({ op: "end", id: self._id }); }); setTimeout(function () { self._on({ type: "close", code: code || 1000, data: reason }); }); }
 }
 class Source extends Channel {
 	constructor(url, o) { super(); this.withCredentials = !!(o && o.withCredentials); this._start("sse", url, []); }
@@ -265,7 +265,7 @@ function restoreView(state) {
 	});
 	W.requestAnimationFrame(function () { W.scrollTo(state.x, state.y); });
 }
-W.addEventListener("load", function () { post({ op: "viewReady" }); }, { once: true });
+W.addEventListener("load", function () { if (here.hash && !W.scrollY) anchor(here.hash); post({ op: "viewReady" }); }, { once: true });
 W.addEventListener("message", function (e) {
 	var m = e.data;
 	if (!m || m.localView !== 1) return;
@@ -289,16 +289,30 @@ W.addEventListener("message", function (e) {
 function go(raw, replace) {
 	var url = resolve(raw);
 	if (!url) return;
-	if (url.href.split("#")[0] === here.href.split("#")[0] && url.hash) return jump(url.hash);
+	if (url.href.split("#")[0] === here.href.split("#")[0] && url.href.includes("#")) return jump(url.hash, replace);
 	if (/^https?:$/.test(url.protocol) && isLocal(url)) post({ op: "go", data: { url: url.href, replace: !!replace } });
 	else if (/^(https?|mailto|tel):$/.test(url.protocol)) post({ op: "outside", data: url.href });
 }
-function jump(hash) {
-	var old = here.href, name = decodeURIComponent(hash.slice(1));
-	here.hash = hash;
-	var spot = name ? D.getElementById(name) || D.getElementsByName(name)[0] : D.documentElement;
+function anchor(hash) {
+	var name = hash.slice(1);
+	try { name = decodeURIComponent(name); } catch (e) {}
+	var spot = name ? D.getElementById(name) || D.getElementsByName(name)[0] || (/^top$/i.test(name) ? D.documentElement : null) : D.documentElement;
 	if (spot) spot.scrollIntoView();
-	if (old !== here.href) { trail[at] = { url: here.href, state: trail[at].state }; W.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old, newURL: here.href })); }
+}
+function jump(hash, replace) {
+	var old = here.href;
+	here = new URL(old); here.hash = hash;
+	var changed = old !== here.href;
+	if (changed) {
+		if (!replace) trail.length = ++at;
+		trail[at] = { url: here.href, state: null };
+		post({ op: "at", data: { url: here.href, depth: at } });
+	}
+	anchor(here.hash);
+	if (!changed) return;
+	// Hash routers listen for either one.
+	W.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+	W.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old, newURL: here.href }));
 }
 var place = {
 	assign: function (u) { go(u); }, replace: function (u) { go(u, true); }, reload: function () { post({ op: "go", data: { url: here.href, replace: true } }); }, toString: function () { return here.href; }
@@ -324,8 +338,10 @@ function move(n) {
 	if (!trail[at + n]) { if (n < 0) post({ op: "back" }); return; }
 	var old = here.href; at += n; here = new URL(trail[at].url);
 	post({ op: "at", data: { url: here.href, depth: at } });
+	var hashed = old.split("#")[0] === here.href.split("#")[0] && old !== here.href;
+	if (hashed) anchor(here.hash);
 	W.dispatchEvent(new PopStateEvent("popstate", { state: trail[at].state }));
-	if (old.split("#")[0] === here.href.split("#")[0] && old !== here.href) W.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old, newURL: here.href }));
+	if (hashed) W.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: old, newURL: here.href }));
 }
 [["pushState", record(false)], ["replaceState", record(true)], ["back", function () { move(-1); }], ["forward", function () { move(1); }], ["go", function (n) { n ? move(n) : place.reload(); }]].forEach(function (p) { try { Object.defineProperty(history, p[0], { value: p[1], configurable: true }); } catch (e) {} });
 try { Object.defineProperty(history, "state", { get: function () { return trail[at].state; } }); Object.defineProperty(history, "length", { get: function () { return trail.length; } }); } catch (e) {}
@@ -343,18 +359,57 @@ W.addEventListener("click", function (e) {
 	e.preventDefault();
 	go(raw);
 });
+// Paseo's frame has no allow-forms. Chromium then drops a form without a submit event, and WebKit drops it
+// after the event. So do the browser's own steps here, unless the event already came.
+var submits = 0, Form = W.HTMLFormElement.prototype;
+W.addEventListener("submit", function () { submits++; }, true);
 W.addEventListener("submit", function (e) {
-	if (e.defaultPrevented) return;
+	if (!e.isTrusted || e.defaultPrevented) return;
 	e.preventDefault();
-	var f = e.target, by = e.submitter, url = resolve(by && by.getAttribute("formaction") || f.getAttribute("action") || here.href), data = new FormData(f);
+	sendForm(e.target, e.submitter);
+});
+function submitForm(f, by) {
+	if (!f.isConnected) return;
+	if (!f.hasAttribute("novalidate") && !(by && by.formNoValidate) && !Form.reportValidity.call(f)) return;
+	if (f.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: by || null }))) sendForm(f, by);
+}
+// Wait until every handler of the page has run. One of them may cancel, or stop the event before window.
+function submitAfter(e, f, by) {
+	var before = submits;
+	setTimeout(function () { if (!e.defaultPrevented && submits === before && !(by && by.disabled)) submitForm(f, by); });
+}
+function sends(el) { return /^(submit|image)$/.test(el.type); }
+W.addEventListener("click", function (e) {
+	var el = e.composedPath()[0], by = el && el.closest && el.closest("button,input");
+	if (by && by.form && sends(by) && !by.disabled) submitAfter(e, by.form, by);
+}, true);
+// Enter clicks the submit button. Without a button, it submits a form that has one text field.
+W.addEventListener("keypress", function (e) {
+	var el = e.composedPath()[0], f = el && el.form;
+	var text = /^(text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/;
+	if (e.key !== "Enter" || !f || el.tagName !== "INPUT" || !text.test(el.type)) return;
+	var all = Array.from(f.querySelectorAll("button,input")).concat(Array.from(Form.__lookupGetter__("elements").call(f)));
+	if (all.some(sends) || all.some(function (x) { return x !== el && x.tagName === "INPUT" && text.test(x.type); })) return;
+	submitAfter(e, f, null);
+}, true);
+Form.requestSubmit = function (by) { submitForm(this, by); };
+Form.submit = function () { sendForm(this, null); };
+function sendForm(f, by) {
+	var method = (by && by.getAttribute("formmethod") || f.getAttribute("method") || "get").toLowerCase();
+	if (method === "dialog") {
+		var box = f.closest("dialog"), value = by && by.getAttribute("value");
+		if (box && box.open) value === null ? box.close() : box.close(value);
+		return;
+	}
+	var url = resolve(by && by.getAttribute("formaction") || f.getAttribute("action") || here.href), data = new FormData(f);
 	if (by && by.name) data.append(by.name, by.value);
 	if (!url) return;
-	if ((by && by.getAttribute("formmethod") || f.method || "get").toLowerCase() === "get") { url.search = new URLSearchParams(data).toString(); return go(url.href); }
+	if (method !== "post") { url.search = new URLSearchParams(data).toString(); return go(url.href); }
 	var body = /multipart/i.test(f.enctype) ? data : new URLSearchParams(data);
 	if (!/^https?:$/.test(url.protocol) || !isLocal(url)) return report("This form sends to " + url.host + ", which this viewer does not open.");
 	var made = new Response(body);
 	made.arrayBuffer().then(function (b) { post({ op: "go", data: { url: url.href, form: { type: made.headers.get("content-type") || "", body: base64(new Uint8Array(b)) } } }); }).catch(function (x) { report(x.message); });
-});
+}
 
 // ---- pictures, media, and scripts or styles added later ----
 function swapUrl(proto, name) {

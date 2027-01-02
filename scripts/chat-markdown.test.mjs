@@ -66,6 +66,14 @@ test("fit ordinary tables, scroll wide tables and preserve fenced content",()=>{
 	assert.equal(table.align[1],"right");
 	assert.equal(splitTables("~~~ts\n"+sample+"\n~~~"),undefined);
 	const [a,b]=widths([["a","b"],["a","x".repeat(300)]],320);
-	assert.equal(a+b,320);assert.ok(b>2*a);
+	assert.ok(a+b>320);assert.ok(b>2*a);
 	assert.ok(widths([Array(12).fill("x")],320).reduce((a,b)=>a+b)>320);
+});
+test("phone width never squeezes Korean headings or measurement units",()=>{
+	const rows=[["지표","한국어 원본 → 최적화","영어 원본 → 최적화"],["메모리 사용량","120 → 104MiB","98 → 130MiB"]];
+	const intrinsic=widths(rows,0);
+	for(const space of [335,340,360,390,410]){
+		assert.deepEqual(widths(rows,space),intrinsic);
+	}
+	assert.ok(widths(rows,800).every((w,i)=>w>=intrinsic[i]));
 });

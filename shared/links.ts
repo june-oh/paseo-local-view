@@ -20,6 +20,11 @@ export function trimLinkBoundary(path: string) {
 	return path.replace(/^(?:[\u200b\u2060\ufeff]|%e2%80%8b|%e2%81%a0|%ef%bb%bf)+|(?:[\u200b\u2060\ufeff]|%e2%80%8b|%e2%81%a0|%ef%bb%bf)+$/gi, "");
 }
 
+/** Decodes valid escapes and keeps a literal percent sign, as in "100%.png". */
+export function decodePath(text: string) {
+	return text.replace(/(?:%[0-9a-f]{2})+/gi, part => { try { return decodeURIComponent(part); } catch { return part; } });
+}
+
 /** A path on the host from a link or a file URL. Null for a web address. */
 export function cleanPath(raw: string): string | null {
 	let path = trimLinkBoundary(raw.trim()).trim();

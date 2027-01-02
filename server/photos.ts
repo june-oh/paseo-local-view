@@ -4,11 +4,11 @@ import { imagePreview } from "./image-preview";
 import { GALLERY_PREVIEW, IMAGE } from "../shared/links";
 import { FILE_ORIGIN, mimeOf, type Session } from "./source";
 
-// Pass the encoded canvas ratio before iOS decodes the first frame.
-export function previewRatio(mime:string,data:Buffer){
- const [w,h]=mime==="image/png"&&data.length>=24?[data.readUInt32BE(16),data.readUInt32BE(20)]:
-  mime==="image/gif"&&data.length>=10?[data.readUInt16LE(6),data.readUInt16LE(8)]:[0,0];
- return w&&h?w/h:undefined;
+import { imageSize } from "./dimensions.cjs";
+
+export function previewRatio(data:Buffer){
+	const {width,height,orientation=1}=imageSize(data);
+	return orientation>=5&&orientation<=8?height/width:width/height;
 }
 
 // Only read absolute local image files for native chat previews.
@@ -16,7 +16,11 @@ export async function galleryStill(path:string){
 	if(!isAbsolute(path)||/^[\\/]{2}/.test(path)||path.replace(/^[A-Za-z]:/,"").includes(":")
 		||!GALLERY_PREVIEW.test(path)||basename(path).startsWith("."))throw Error("Invalid picture");
 	const info=await lstat(path);
-	if(!info.isFile()||info.size>8*1024*1024)throw Error("Use host preview");
+	if(!info.isFile())throw Error("Invalid picture");
+	if(info.size>8*1024*1024){
+		const {type,data}=await imagePreview(path,info.size);
+		return {mime:type,data};
+	}
 	const data=await readFile(path);
 	const mime=mimeOf(path);
 	const valid=mime==="image/gif"?/^GIF8[79]a$/.test(data.toString("latin1",0,6)):

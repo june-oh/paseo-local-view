@@ -1,3 +1,14 @@
+// GitHub drops punctuation from a heading's address and numbers the repeats.
+export function findHeading(headings,slug){
+	const seen=new Map();
+	for(const h of headings){
+		const text=h.textContent.trim().toLowerCase();
+		const base=text.replace(/[^\p{L}\p{M}\p{N}\p{Pc}\-\s]/gu,"").replace(/\s/g,"-");
+		const n=seen.get(base)??0;
+		seen.set(base,n+1);
+		if((n?base+"-"+n:base)===slug||text.replace(/\s+/g,"-")===slug)return h;
+	}
+}
 export function markdownLinks(revision,readOnly,status,ko){
 	const links=new Map();
 	let seq=0, observer;
@@ -46,9 +57,8 @@ export function markdownLinks(revision,readOnly,status,ko){
 				if(link.target.startsWith("#")){
 					let slug;
 					try{slug=decodeURIComponent(link.target.slice(1)).toLowerCase();}catch{return;}
-					for(const h of article.querySelectorAll("h1,h2,h3,h4,h5,h6")){
-						if(h.textContent.trim().toLowerCase().replace(/\s+/g,"-")===slug)return h.scrollIntoView();
-					}
+					const heading=findHeading(article.querySelectorAll("h1,h2,h3,h4,h5,h6"),slug);
+					if(heading)return heading.scrollIntoView();
 					return status(ko?"제목을 찾지 못했어요":"Heading not found");
 				}
 				link.clicked=true;

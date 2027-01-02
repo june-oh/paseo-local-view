@@ -10,6 +10,8 @@ Lobi sends requests over your existing Paseo connection. You don't need a public
 
 [Watch the 60-second tour](./Lobi.mp4) · [한국어](README.ko.md) · [Install](#install) · [Full screen](#full-screen-on-your-phone) · [Changelog](CHANGELOG.md)
 
+**[What changed in v0.4.1](CHANGELOG.md#041)** · Photos keep their proportions as you browse. HTML dialogs close when you confirm, and links within a page no longer reload it.
+
 ## Share a wide table in one image
 
 Tap **Copy image** above a Markdown table in chat and paste it into a message. The image includes the columns off screen and keeps your theme colors. To edit the cells in a spreadsheet, choose **Copy table** instead. Use this option if the table is too large for one image.
@@ -19,6 +21,8 @@ Tap **Copy image** above a Markdown table in chat and paste it into a message. T
 ## Browse a reply in place
 
 Consecutive screenshots share one row. Tap a photo at either edge to move one step, or tap the center photo to open it. Open a code block full screen to turn line wrapping on or off. Wide Markdown tables scroll horizontally within the reply.
+
+Use the arrows below the photo to move one image at a time. At either end, the arrow for that direction dims. On a computer, drag the photo or hold Shift and scroll the mouse wheel.
 
 To stack photos vertically, turn off **Group photos in a gallery** in Lobi settings. Each device remembers its own choice. If another plugin renders the reply, photos may appear separately.
 
@@ -153,7 +157,7 @@ Full screen was checked on iPhone and the Android emulator. The Android playback
 
 ## Credits
 
-Rebuild the bundled viewers with `npm ci`, `npm run build:office`, `npm run build:reader` and `npm run build:zip`. Third-party notices ship in [office.txt](licenses/office.txt), [reader.txt](licenses/reader.txt) and [zip.txt](licenses/zip.txt).
+Rebuild the bundled viewers with `npm ci`, `npm run build:office`, `npm run build:reader`, `npm run build:zip` and `npm run build:dimensions`. Third-party notices ship in [office.txt](licenses/office.txt), [reader.txt](licenses/reader.txt), [zip.txt](licenses/zip.txt) and [image-size.txt](licenses/image-size.txt).
 
 The Paseo mark identifies the host app. The tour illustrates these actions with sample data.
 

@@ -9,7 +9,7 @@ export function tableTSV(rows:string[][]) {
 	return rows.map(row=>row.map(value=>{
 		const s=cellText(value).replace(/[\r\n\t]+/g," ").trim();
 		// A pasted answer must not execute formulas in a spreadsheet.
-		return /^[=+@-]/.test(s) && !/^[+-]\d+(?:\.\d+)?%?$/.test(s) ? "'"+s : s;
+		return /^[=+@-]/.test(s) && !/^[+-](?=\.?\d)(?:\d+|\d{1,3}(?:,\d{3})+)?(?:\.\d+)?%?$/.test(s) ? "'"+s : s;
 	}).join("\t")).join("\n");
 }
 
